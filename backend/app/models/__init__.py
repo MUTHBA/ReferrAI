@@ -24,6 +24,7 @@ from app.models.ai_score import AIScore
 from app.models.fraud_flag import FraudFlag
 from app.models.discovered_partner import DiscoveredPartner
 from app.models.audit_log import AuditLog
+from app.models.api_client import ApiClient
 from app.models.attribution_decision import AttributionDecision
 
 __all__ = [
@@ -44,5 +45,6 @@ __all__ = [
     "FraudFlag",
     "DiscoveredPartner",
     "AuditLog",
+    "ApiClient",
     "AttributionDecision",
 ]

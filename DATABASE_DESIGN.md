@@ -408,9 +408,27 @@ Why each submitted sale was paid or refused. Append-only. Refused sales have no 
 | chosen_click_id | UUID | FK → referral_clicks.id, NULLABLE |
 | conversion_id | UUID | FK → referral_conversions.id, NULLABLE |
 | user_id | UUID | FK → users.id, NULLABLE — the admin who submitted it |
+| api_client_id | UUID | FK → api_clients.id, NULLABLE — the API key that submitted it |
 | created_at | TIMESTAMPTZ | NOT NULL, DEFAULT NOW() |
 
 **Indexes:** `external_reference`, `outcome`, `partner_id`, `created_at`
+
+---
+
+### api_clients
+
+API keys for the merchant's server. A key can only submit sales. Rows are kept after revocation.
+
+| Column | Type | Constraints |
+|---|---|---|
+| id | UUID | PK |
+| name | VARCHAR(100) | NOT NULL |
+| key_prefix | VARCHAR(16) | NOT NULL, UNIQUE — public part of the key |
+| key_hash | VARCHAR(64) | NOT NULL — SHA-256 of the full key; the key itself is never stored |
+| created_by | UUID | FK → users.id, NULLABLE |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT NOW() |
+| last_used_at | TIMESTAMPTZ | NULLABLE — accurate to about a minute |
+| revoked_at | TIMESTAMPTZ | NULLABLE — set once; a revoked key never works again |
 
 ---
 

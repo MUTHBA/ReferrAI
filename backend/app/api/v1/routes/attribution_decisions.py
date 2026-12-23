@@ -35,11 +35,11 @@ async def list_attribution_decisions(
         AttributionDecisionEntry.model_validate(decision).model_copy(
             update={
                 "partner_name": partner_name,
-                "submitted_by": email,
+                "submitted_by": email or (f"API key: {key_name}" if key_name else None),
                 "commission_amount": commission.amount if commission else None,
                 "commission_status": commission.status if commission else None,
             }
         )
-        for decision, partner_name, email, commission in rows
+        for decision, partner_name, email, key_name, commission in rows
     ]
     return AttributionDecisionPage(items=items, total=total, limit=limit, offset=offset)

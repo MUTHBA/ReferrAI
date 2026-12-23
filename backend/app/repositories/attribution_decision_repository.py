@@ -10,6 +10,7 @@ from typing import Optional, Sequence
 from sqlalchemy import Row, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.api_client import ApiClient
 from app.models.attribution_decision import AttributionDecision
 from app.models.commission import Commission
 from app.models.partner import Partner
@@ -28,7 +29,7 @@ class AttributionDecisionRepository:
     async def search(
         self, *, search: Optional[str], outcome: Optional[str], limit: int, offset: int
     ) -> tuple[Sequence[Row], int]:
-        """(AttributionDecision, partner name, admin email, Commission) rows, newest first, plus the total."""
+        """(AttributionDecision, partner name, admin email, API key name, Commission) rows, newest first, plus the total."""
         where = []
         if outcome:
             where.append(AttributionDecision.outcome == outcome)
@@ -38,9 +39,10 @@ class AttributionDecisionRepository:
             await self.session.execute(select(func.count()).select_from(AttributionDecision).where(*where))
         ).scalar_one()
         rows = await self.session.execute(
-            select(AttributionDecision, Partner.name, User.email, Commission)
+            select(AttributionDecision, Partner.name, User.email, ApiClient.name, Commission)
             .outerjoin(Partner, Partner.id == AttributionDecision.partner_id)
             .outerjoin(User, User.id == AttributionDecision.user_id)
+            .outerjoin(ApiClient, ApiClient.id == AttributionDecision.api_client_id)
             .outerjoin(Commission, Commission.conversion_id == AttributionDecision.conversion_id)
             .where(*where)
             .order_by(AttributionDecision.created_at.desc(), AttributionDecision.id)

@@ -9,9 +9,11 @@
 #     answer the caller gets.
 # -----------------------------------------------------------------------------
 
+from __future__ import annotations
+
 import logging
 import uuid
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +23,9 @@ from app.repositories.attribution_decision_repository import AttributionDecision
 from app.schemas.referral_conversion import ConversionCreate
 from app.services.setting_service import SettingService
 
+if TYPE_CHECKING:
+    from app.services.referral_conversion_service import Submitter
+
 logger = logging.getLogger(__name__)
 
 
@@ -28,7 +33,7 @@ class AttributionDecisionService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def _create(self, data: ConversionCreate, user_id: Optional[uuid.UUID], **decided) -> None:
+    async def _create(self, data: ConversionCreate, submitter: Submitter, **decided) -> None:
         settings = SettingService(self.session)
         await AttributionDecisionRepository(self.session).create(
             AttributionDecision(
@@ -39,17 +44,18 @@ class AttributionDecisionService:
                 conversion_value=data.conversion_value,
                 attribution_model=await settings.get("referral.attribution_model"),
                 window_days=int(await settings.get("referral.attribution_window_days")),
-                user_id=user_id,
+                user_id=submitter.user_id,
+                api_client_id=submitter.api_client_id,
                 **decided,
             )
         )
 
     async def log_accepted(
-        self, data: ConversionCreate, conversion: ReferralConversion, user_id: Optional[uuid.UUID]
+        self, data: ConversionCreate, conversion: ReferralConversion, submitter: Submitter
     ) -> None:
         await self._create(
             data,
-            user_id,
+            submitter,
             outcome="accepted",
             partner_id=conversion.partner_id,
             chosen_click_id=conversion.click_id,
@@ -60,7 +66,7 @@ class AttributionDecisionService:
     async def log_refused(
         cls,
         data: ConversionCreate,
-        user_id: Optional[uuid.UUID],
+        submitter: Submitter,
         reason: str,
         click_reasons: Optional[dict[str, str]] = None,
     ) -> None:
@@ -71,7 +77,7 @@ class AttributionDecisionService:
             async with AsyncSessionLocal() as session:
                 await cls(session)._create(
                     data,
-                    user_id,
+                    submitter,
                     outcome="duplicate" if reason == "duplicate_order" else "rejected",
                     reason=reason,
                     click_reasons=click_reasons,
