@@ -1,7 +1,8 @@
 // -----------------------------------------------------------------------------
 // Admin commissions: every commission across partners, filterable by status,
 // searchable by order ID or partner, with "Reverse" for refunds or confirmed
-// fraud (takes the amount back from the partner's wallet; audited).
+// fraud (takes the amount back from the partner's wallet; audited). Unusually
+// large orders are held here until an admin approves or rejects them.
 // -----------------------------------------------------------------------------
 
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -20,19 +21,60 @@ import { Panel } from '@/components/ui/panel'
 import { StatusPill } from '@/components/ui/pill'
 import { Segmented } from '@/components/ui/segmented'
 import { Table, TableMessage, TableWrap, Td, Th, THead, Tr } from '@/components/ui/table'
-import { commissionRate, signedCommission } from '@/features/partner/CommissionsPage'
+import { commissionMoney, commissionRate, commissionTone } from '@/features/partner/CommissionsPage'
 import { adminApi } from '@/lib/endpoints'
 import { dateTime, humanize, money, toNumber } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const LIMIT = 25
 
+const reviewed = (c) => `${money(c.amount)} commission for ${c.partner_name}`
+
+const ACTIONS = {
+  approve: {
+    run: (c) => adminApi.approveCommission(c.id),
+    done: (c) => `Approved ${reviewed(c)}.`,
+    dialog: (c) => ({
+      title: `Approve ${reviewed(c)}?`,
+      description: `Check that order ${c.external_reference} for ${money(c.conversion_value)} is genuine. The commission is added to their wallet.`,
+      confirmLabel: 'Approve commission',
+    }),
+  },
+  reject: {
+    run: (c, reason) => adminApi.rejectCommission(c.id, reason),
+    done: (c) => `Rejected ${reviewed(c)}.`,
+    dialog: (c) => ({
+      title: `Reject ${reviewed(c)}?`,
+      description: `Nothing is paid, and order ${c.external_reference} can't be sent again. This can't be undone.`,
+      confirmLabel: 'Reject commission',
+      destructive: true,
+      reasonLabel: 'Reason',
+      reasonPlaceholder: 'e.g. The order amount was wrong',
+      reasonRequired: true,
+    }),
+  },
+  reverse: {
+    run: (c, reason) => adminApi.reverseCommission(c.id, reason),
+    done: (c) => `Reversed ${money(c.amount)} for ${c.partner_name}.`,
+    dialog: (c) => ({
+      title: `Reverse ${reviewed(c)}?`,
+      description: 'It will be taken back from their wallet. Use this for refunds or confirmed fraud.',
+      confirmLabel: 'Reverse commission',
+      destructive: true,
+      reasonLabel: 'Reason',
+      reasonPlaceholder: 'e.g. Order returned by customer',
+      reasonRequired: true,
+      children: <p className="mb-4 text-caption text-muted-text">If the partner has already withdrawn the money, the reversal is refused.</p>,
+    }),
+  },
+}
+
 export default function CommissionsPage() {
   const qc = useQueryClient()
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
   const [offset, setOffset] = useState(0)
-  const [reversing, setReversing] = useState(null)
+  const [action, setAction] = useState(null) // { type, commission }
   const params = { status, search: search.trim(), limit: LIMIT, offset }
   const page = useQuery({
     queryKey: ['commissions', params],
@@ -42,20 +84,21 @@ export default function CommissionsPage() {
   const totals = page.data?.totals || {}
   const dash = useQuery({ queryKey: ['admin-dashboard', 30], queryFn: () => adminApi.dashboard(30) })
 
-  async function reverse(reason) {
-    await adminApi.reverseCommission(reversing.id, reason)
-    toast.success(`Reversed ${money(reversing.amount)} for ${reversing.partner_name}.`)
-    qc.invalidateQueries({ queryKey: ['commissions'] })
-    qc.invalidateQueries({ queryKey: ['admin-dashboard'] })
+  async function confirm(reason) {
+    const { type, commission } = action
+    await ACTIONS[type].run(commission, reason)
+    toast.success(ACTIONS[type].done(commission))
+    for (const key of ['commissions', 'admin-dashboard', 'partners', 'partner', 'sale-decisions']) qc.invalidateQueries({ queryKey: [key] })
   }
 
   return (
     <>
-      <PageHeader title="Commissions" description="What each partner earned on each sale. Reverse a commission after a refund or confirmed fraud." />
+      <PageHeader title="Commissions" description="What each partner earned on each sale. Approve held orders, or reverse a commission after a refund or confirmed fraud." />
       <LedgerStrip
         loading={page.isLoading}
         items={[
           { label: 'Earned by partners', value: money((toNumber(totals.approved) || 0) + (toNumber(totals.paid) || 0)), tone: 'jade', context: 'Credited to wallets' },
+          { label: 'Held for review', value: money(totals.pending || 0), tone: toNumber(totals.pending) ? 'amber' : 'default', context: 'Large orders to check' },
           { label: 'Paid out', value: money(dash.data?.kpis.total_paid_out), context: 'Approved and paid withdrawals' },
           { label: 'Reversed', value: money(totals.reversed || 0), tone: toNumber(totals.reversed) ? 'rose' : 'default', context: 'Taken back' },
         ]}
@@ -72,8 +115,10 @@ export default function CommissionsPage() {
             }}
             options={[
               { value: '', label: 'All' },
+              { value: 'pending', label: 'Held' },
               { value: 'approved', label: 'Earned' },
               { value: 'reversed', label: 'Reversed' },
+              { value: 'rejected', label: 'Rejected' },
             ]}
           />
           <SearchInput
@@ -126,15 +171,25 @@ export default function CommissionsPage() {
                         {humanize(c.commission_type)}
                         <span className="ml-1 text-muted-text">· {commissionRate(c)}</span>
                       </Td>
-                      <Td num className={cn('font-semibold', c.status === 'reversed' ? 'text-rose' : 'text-jade')}>
-                        {signedCommission(c)}
+                      <Td num className={cn('font-semibold', commissionTone(c.status))}>
+                        {commissionMoney(c.amount, c.status)}
                       </Td>
                       <Td>
                         <StatusPill kind="commission" status={c.status} />
                       </Td>
-                      <Td className="text-right">
-                        {c.status !== 'reversed' && (
-                          <Button size="sm" variant="ghost" className="text-rose" onClick={() => setReversing(c)}>
+                      <Td className="text-right whitespace-nowrap">
+                        {c.status === 'pending' && (
+                          <>
+                            <Button size="sm" variant="secondary" onClick={() => setAction({ type: 'approve', commission: c })}>
+                              Approve
+                            </Button>
+                            <Button size="sm" variant="ghost" className="ml-1 text-rose" onClick={() => setAction({ type: 'reject', commission: c })}>
+                              Reject
+                            </Button>
+                          </>
+                        )}
+                        {c.status === 'approved' && (
+                          <Button size="sm" variant="ghost" className="text-rose" onClick={() => setAction({ type: 'reverse', commission: c })}>
                             Reverse
                           </Button>
                         )}
@@ -148,22 +203,14 @@ export default function CommissionsPage() {
           </>
         )}
       </Panel>
-      {reversing && (
+      {action && (
         <ConfirmDialog
-          key={reversing.id}
+          key={`${action.type}-${action.commission.id}`}
           open
-          onOpenChange={(v) => !v && setReversing(null)}
-          title={`Reverse ${money(reversing.amount)} commission for ${reversing.partner_name}?`}
-          description="It will be taken back from their wallet. Use this for refunds or confirmed fraud."
-          confirmLabel="Reverse commission"
-          destructive
-          reasonLabel="Reason"
-          reasonPlaceholder="e.g. Order returned by customer"
-          reasonRequired
-          onConfirm={reverse}
-        >
-          <p className="mb-4 text-caption text-muted-text">If the partner has already withdrawn the money, the reversal is refused.</p>
-        </ConfirmDialog>
+          onOpenChange={(v) => !v && setAction(null)}
+          onConfirm={confirm}
+          {...ACTIONS[action.type].dialog(action.commission)}
+        />
       )}
     </>
   )

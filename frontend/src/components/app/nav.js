@@ -46,7 +46,7 @@ export const ADMIN_NAV = [
       { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
       { to: '/admin/partners', label: 'Partners', icon: Users },
       { to: '/admin/payouts', label: 'Payouts', icon: Banknote, badge: 'payouts' },
-      { to: '/admin/commissions', label: 'Commissions', icon: ReceiptText },
+      { to: '/admin/commissions', label: 'Commissions', icon: ReceiptText, badge: 'commissions' },
       { to: '/admin/record-sale', label: 'Record a sale', icon: CirclePlus },
       { to: '/admin/tiers', label: 'Tiers', icon: Award },
       { to: '/admin/api-keys', label: 'API keys', icon: KeyRound },

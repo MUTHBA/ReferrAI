@@ -22,7 +22,7 @@ router = APIRouter(prefix="/attribution-decisions", tags=["attribution-decisions
 @router.get("", response_model=AttributionDecisionPage)
 async def list_attribution_decisions(
     search: Optional[str] = Query(None, max_length=255),
-    outcome: Optional[Literal["accepted", "duplicate", "rejected"]] = Query(None),
+    outcome: Optional[Literal["accepted", "held", "duplicate", "rejected"]] = Query(None),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     _: User = Depends(require_admin),

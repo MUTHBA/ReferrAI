@@ -13,8 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.dependencies import client_ip, require_api_client
 from app.models.api_client import ApiClient
-from app.schemas.merchant import MerchantConversionResponse
-from app.schemas.referral_conversion import ConversionCreate
+from app.schemas.merchant import MerchantConversionCreate, MerchantConversionResponse
 from app.services.attribution_service import SaleRefusedError
 from app.services.referral_conversion_service import ReferralConversionService, Submitter
 
@@ -29,7 +28,7 @@ _STATUS = {
 
 @router.post("/conversions", response_model=MerchantConversionResponse, status_code=status.HTTP_201_CREATED)
 async def submit_conversion(
-    payload: ConversionCreate,
+    payload: MerchantConversionCreate,
     request: Request,
     background_tasks: BackgroundTasks,
     client: ApiClient = Depends(require_api_client),

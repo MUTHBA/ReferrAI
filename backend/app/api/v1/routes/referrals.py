@@ -37,6 +37,7 @@ from app.services.referral_conversion_service import (
     ConversionPartnerInactiveError,
     ConversionPartnerNotFoundError,
     ConversionReferenceMissingError,
+    CurrencyNotSupportedError,
     DuplicateConversionError,
     ReferralCodeNotFoundError,
     ReferralConversionService,
@@ -174,7 +175,7 @@ async def record_conversion(
         conversion = await ReferralConversionService(db).record_conversion(
             payload, background_tasks, Submitter(user_id=admin.id, ip_address=client_ip(request))
         )
-    except ConversionReferenceMissingError as exc:
+    except (ConversionReferenceMissingError, CurrencyNotSupportedError) as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
     except DuplicateConversionError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))

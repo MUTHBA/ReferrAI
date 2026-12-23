@@ -33,7 +33,7 @@ async def key(client, seed) -> dict:
 async def _send(client, key: str | None, ref="order-1", **evidence):
     return await client.post(
         SALES,
-        json={"external_reference": ref, "conversion_value": "100.00", **evidence},
+        json={"external_reference": ref, "conversion_value": "100.00", "currency": "USD", **evidence},
         headers={"X-API-Key": key} if key is not None else {},
     )
 

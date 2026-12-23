@@ -20,6 +20,7 @@ Content-Type: application/json
 {
   "external_reference": "order-10482",
   "conversion_value": "149.00",
+  "currency": "USD",
   "click_ids": ["4f0c6a0e-6f0b-4b8e-9a53-0f3f0a6f5a11"],
   "referral_code": null
 }
@@ -28,7 +29,8 @@ Content-Type: application/json
 | Field | Required | Meaning |
 |---|---|---|
 | `external_reference` | Yes | Your order number. Each order can be recorded once. |
-| `conversion_value` | Yes | Order amount as a string, above 0, with at most two decimals. |
+| `conversion_value` | Yes | Order amount as a string, above 0, with at most two decimals. Send what the customer paid after discounts, before tax and shipping. |
+| `currency` | Yes | `USD`. Amounts in any other currency are refused, never converted. |
 | `click_ids` | One of these two | Every ReferrAI click ID you hold for this customer, up to 20. ReferrAI picks the one to credit. |
 | `referral_code` | One of these two | The partner code the customer entered at checkout. |
 
@@ -44,6 +46,8 @@ If you send both, the clicks decide, and the code must belong to the same partne
 | 404 `code_not_found` | Code is unknown, inactive or another partner's | Do not retry |
 | 422 | Sale cannot be credited, or a field is invalid | Do not retry; log the answer |
 | 429 or 5xx | Temporary problem, or no answer | Retry with increasing delays |
+
+An unusually large order also gets 201. ReferrAI holds its commission until an admin checks the order, and you do not need to do anything.
 
 Retrying is safe: the order number stops a sale from being recorded twice.
 
@@ -63,6 +67,7 @@ A refused sale explains itself:
 |---|---|
 | `click_not_eligible` | Every click is `unknown_click`, `outside_window` (too old) or `already_credited` |
 | `no_click_or_code` | Neither click IDs nor a code was sent |
+| `currency_not_supported` | The order is not in the platform's currency |
 | `partner_inactive` | The partner is suspended or not yet approved |
 
 If a field is invalid, `detail` is a list of field errors instead.

@@ -30,6 +30,8 @@ class ConversionCreate(BaseModel):
     click_id: Optional[uuid.UUID] = None
     click_ids: list[uuid.UUID] = Field(default_factory=list, max_length=20)
     conversion_value: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    # Left out by the admin form, which only takes amounts in the platform currency.
+    currency: Optional[str] = Field(default=None, pattern=r"^[A-Z]{3}$")
 
     def submitted_click_ids(self) -> list[uuid.UUID]:
         """click_ids plus click_id, without repeats."""

@@ -59,6 +59,8 @@ export const adminApi = {
 
   commissions: (params) => get('/commissions', clean(params)),
   reverseCommission: (id, reason) => post(`/commissions/${id}/reverse`, { reason: reason || null }),
+  approveCommission: (id) => post(`/commissions/${id}/approve`),
+  rejectCommission: (id, reason) => post(`/commissions/${id}/reject`, { reason: reason || null }),
 
   recordSale: (body) => post('/referrals/conversions', body),
 

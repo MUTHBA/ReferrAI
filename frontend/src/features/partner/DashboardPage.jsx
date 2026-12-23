@@ -18,8 +18,10 @@ import { compactMoney, TimeChart } from '@/components/app/TimeChart'
 import { Button } from '@/components/ui/button'
 import { Panel, PanelBody, PanelHeader } from '@/components/ui/panel'
 import { Table, TableWrap, Td, Th, THead, Tr } from '@/components/ui/table'
+import { commissionMoney, commissionTone } from '@/features/partner/CommissionsPage'
 import { partnerApi } from '@/lib/endpoints'
-import { date, money, number, percent, signedMoney, toNumber } from '@/lib/format'
+import { date, money, number, percent, toNumber } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 import { QualityCell } from './conversion-bits'
 import { TierProgress } from './TierProgress'
@@ -162,8 +164,8 @@ export default function DashboardPage() {
                     <Td>
                       <QualityCell conv={c} />
                     </Td>
-                    <Td num className={toNumber(c.commission_amount) > 0 ? 'font-semibold text-jade' : ''}>
-                      {c.commission_amount ? signedMoney(c.commission_amount) : '—'}
+                    <Td num className={toNumber(c.commission_amount) > 0 ? cn('font-semibold', commissionTone(c.commission_status)) : ''}>
+                      {commissionMoney(c.commission_amount, c.commission_status)}
                     </Td>
                   </Tr>
                 ))}

@@ -10,10 +10,9 @@
 #   3. lock the partner row, check it is active, re-check the click
 #   4. insert the conversion
 #   5. calculate the commission (tier rate or settings defaults)
-#   6. credit the wallet (ledger row references the commission)
-#   7. update the partner's denormalised counters
-#   8. evaluate a tier upgrade (applies to FUTURE conversions only)
-#   9. log the attribution decision, and an audit row for a manual sale
+#   6. pay it: wallet credit, partner counters, tier upgrade. An order above
+#      referral.review_above_value is held instead, until an admin approves it.
+#   7. log the attribution decision, and an audit row for a manual sale
 # A refused sale (SaleRefusedError) is rolled back, then logged separately.
 # Submitted clicks that are all ineligible REJECT the sale; they never fall
 # back to an unattributed (but paid) conversion. A code-only sale is paid but
@@ -40,8 +39,7 @@ from app.services.attribution_decision_service import AttributionDecisionService
 from app.services.attribution_service import AttributionService, ClickNotEligibleError, SaleRefusedError
 from app.services.audit_log_service import AuditLogService
 from app.services.commission_service import CommissionService
-from app.services.partner_service import PartnerService
-from app.services.wallet_service import WalletService
+from app.services.setting_service import SettingService
 
 
 class ReferralCodeNotFoundError(SaleRefusedError):
@@ -87,6 +85,15 @@ class DuplicateConversionError(SaleRefusedError):
     def __init__(self, external_reference: str) -> None:
         super().__init__(f"A conversion with reference '{external_reference}' already exists")
         self.external_reference = external_reference
+
+
+class CurrencyNotSupportedError(SaleRefusedError):
+    """The amount is not in the platform's currency (HTTP 422). Amounts are never converted."""
+
+    reason = "currency_not_supported"
+
+    def __init__(self, currency: str, expected: str) -> None:
+        super().__init__(f"Orders must be in {expected}, not {currency}")
 
 
 @dataclass(frozen=True)
@@ -144,6 +151,10 @@ class ReferralConversionService:
         if await self.conversion_repo.get_by_reference(data.external_reference):
             raise DuplicateConversionError(data.external_reference)
 
+        currency = await SettingService(self.session).get("referral.currency")
+        if data.currency is not None and data.currency != currency:
+            raise CurrencyNotSupportedError(data.currency, currency)
+
         # 2. Evidence: the customer's own clicks, else a referral code.
         code_row = None
         if data.referral_code:
@@ -198,25 +209,14 @@ class ReferralConversionService:
                 raise ClickNotEligibleError({str(conversion.click_id): "already_credited"}) from exc
             raise
 
-        # 5-6. Commission at the partner's CURRENT tier, then wallet credit.
-        commission = await CommissionService(self.session).calculate_for_conversion(conversion, partner)
-        await WalletService(self.session).credit(
-            partner_id=partner.id,
-            amount=commission.amount,
-            reference_id=commission.id,
-            reference_type="commission",
-        )
+        # 5-6. Commission at the partner's CURRENT tier, paid now unless it is held for review.
+        commission_service = CommissionService(self.session)
+        commission = await commission_service.calculate_for_conversion(conversion, partner)
+        if commission.status != "pending":
+            await commission_service.pay(commission, conversion, partner)
 
-        # 7. Counters.
-        partner.total_referral_count += 1
-        partner.total_revenue_contribution = partner.total_revenue_contribution + data.conversion_value
-        await self.session.flush()
-
-        # 8. Tier upgrade (not retroactive: this conversion was already priced above).
-        await PartnerService(self.session).evaluate_tier_upgrade(partner)
-
-        # 9. Why it was paid, and who recorded it, in the same transaction.
-        await AttributionDecisionService(self.session).log_accepted(data, conversion, submitter)
+        # 7. Why it was paid or held, and who recorded it, in the same transaction.
+        await AttributionDecisionService(self.session).log_accepted(data, conversion, commission, submitter)
         if submitter.user_id is not None:
             await AuditLogService(self.session).log(
                 user_id=submitter.user_id,
@@ -227,6 +227,7 @@ class ReferralConversionService:
                     "order": conversion.external_reference,
                     "order_amount": conversion.conversion_value,
                     "commission_amount": commission.amount,
+                    "commission_status": commission.status,
                     "attributed_by": conversion.attribution_method,
                 },
                 ip_address=submitter.ip_address,

@@ -31,6 +31,8 @@ const ACTION_LABELS = {
   'api_key.created': ['API key created', 'cobalt'],
   'api_key.revoked': ['API key revoked', 'rose'],
   'conversion.recorded': ['Sale recorded', 'jade'],
+  'commission.approved': ['Commission approved', 'jade'],
+  'commission.rejected': ['Commission rejected', 'rose'],
   'commission.reversed': ['Commission reversed', 'rose'],
   'fraud_flag.confirmed': ['Fraud confirmed', 'rose'],
   'fraud_flag.dismissed': ['Fraud alert dismissed', 'grey'],
@@ -56,6 +58,8 @@ const SETTING_NAMES = {
   'wallet.auto_approval_threshold': 'Auto-approve threshold',
   'referral.attribution_model': 'Attribution model',
   'referral.attribution_window_days': 'Attribution window',
+  'referral.currency': 'Order currency',
+  'referral.review_above_value': 'Hold orders above',
   'fraud.alert_threshold': 'Fraud alert threshold',
   'fraud.max_clicks_per_hour': 'Max clicks per IP per hour',
   'fraud.max_device_partner_spread': 'Max partners per device',
@@ -69,7 +73,7 @@ function settingValue(key, value) {
   if (value === null || value === undefined) return '—'
   if (key === 'commission.default_percentage') return `${Math.round(Number(value) * 10000) / 100}%`
   if (/amount|threshold$/.test(key) && key.startsWith('wallet')) return money(value)
-  if (key === 'commission.default_fixed_amount') return money(value)
+  if (['commission.default_fixed_amount', 'referral.review_above_value'].includes(key)) return money(value)
   if (key === 'referral.attribution_window_days') return `${value} days`
   if (key === 'ai.batch_scoring_interval_hours') return `${value} hours`
   if (typeof value === 'object') return Object.entries(value).map(([k, v]) => `${k} ${v}`).join(', ')
@@ -97,7 +101,11 @@ function describe(e) {
     case 'api_key.revoked':
       return `Revoked API key ${nv.name}`
     case 'conversion.recorded':
-      return `Recorded order ${nv.order} (${money(nv.order_amount)})${who ? ` for ${who}` : ''}`
+      return `Recorded order ${nv.order} (${money(nv.order_amount)})${who ? ` for ${who}` : ''}${nv.commission_status === 'pending' ? ', held for review' : ''}`
+    case 'commission.approved':
+      return `Approved ${money(nv.amount)} held commission${who ? ` for ${who}` : ''}`
+    case 'commission.rejected':
+      return `Rejected ${money(nv.amount)} held commission${who ? ` for ${who}` : ''}`
     case 'commission.reversed':
       return `Reversed ${money(nv.amount)} commission${who ? ` for ${who}` : ''}`
     case 'fraud_flag.confirmed':
