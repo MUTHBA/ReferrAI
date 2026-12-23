@@ -40,6 +40,7 @@ from app.services.referral_conversion_service import (
     DuplicateConversionError,
     ReferralCodeNotFoundError,
     ReferralConversionService,
+    Submitter,
 )
 from app.services.referral_link_service import ReferralLinkService
 
@@ -171,7 +172,7 @@ async def record_conversion(
     # The partner is always derived from the click or code (never the caller).
     try:
         conversion = await ReferralConversionService(db).record_conversion(
-            payload, background_tasks, actor_id=admin.id, ip_address=client_ip(request)
+            payload, background_tasks, Submitter(user_id=admin.id, ip_address=client_ip(request))
         )
     except ConversionReferenceMissingError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))

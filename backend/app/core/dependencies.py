@@ -14,17 +14,21 @@
 import uuid
 
 from fastapi import Depends, HTTPException, Request, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import APIKeyHeader, OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.security import decode_access_token
+from app.models.api_client import ApiClient
 from app.models.partner import Partner
 from app.models.user import User
 from app.repositories.partner_repository import PartnerRepository
 from app.repositories.user_repository import UserRepository
+from app.services.api_client_service import ApiClientService
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+# auto_error=False: a missing key must be 401 like a wrong one, not FastAPI's 403.
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
 async def get_current_user(
@@ -77,6 +81,16 @@ async def require_active_partner(partner: Partner = Depends(get_current_partner)
             detail=f"Partner account is {partner.status}; this action is not allowed",
         )
     return partner
+
+
+async def require_api_client(
+    key: str | None = Depends(api_key_header), db: AsyncSession = Depends(get_db)
+) -> ApiClient:
+    """The merchant's server, identified by X-API-Key. Grants access to /merchant only."""
+    client = await ApiClientService(db).authenticate(key) if key else None
+    if client is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing or invalid API key")
+    return client
 
 
 def client_ip(request: Request) -> str | None:

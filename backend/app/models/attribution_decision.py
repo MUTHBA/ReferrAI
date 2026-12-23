@@ -50,9 +50,12 @@ class AttributionDecision(Base):
     conversion_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("referral_conversions.id"), nullable=True
     )
-    # The admin who submitted it.
+    # Who submitted it: an admin, or the merchant's server through an API key.
     user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    api_client_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("api_clients.id", name="fk_attribution_decisions_api_client_id"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

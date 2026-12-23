@@ -93,6 +93,10 @@ export const adminApi = {
 
   auditLogs: (params) => get('/audit-logs', clean(params)),
   saleDecisions: (params) => get('/attribution-decisions', clean(params)),
+  apiKeys: () => get('/api-keys'),
+  createApiKey: (name) => post('/api-keys', { name }),
+  revokeApiKey: (id) => post(`/api-keys/${id}/revoke`),
+
   auditActions: () => get('/audit-logs/actions'),
 }
 

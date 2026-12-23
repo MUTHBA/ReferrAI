@@ -23,6 +23,7 @@
 # -----------------------------------------------------------------------------
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 
 from fastapi import BackgroundTasks
@@ -88,6 +89,15 @@ class DuplicateConversionError(SaleRefusedError):
         self.external_reference = external_reference
 
 
+@dataclass(frozen=True)
+class Submitter:
+    """Who sent the sale: an admin by hand, or the merchant's server. Neither for the demo loader."""
+
+    user_id: uuid.UUID | None = None
+    api_client_id: uuid.UUID | None = None
+    ip_address: str | None = None
+
+
 class ReferralConversionService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -97,18 +107,22 @@ class ReferralConversionService:
         self,
         data: ConversionCreate,
         background_tasks: BackgroundTasks,
-        actor_id: uuid.UUID | None = None,
-        ip_address: str | None = None,
+        submitter: Submitter = Submitter(),
     ) -> ReferralConversion:
-        """actor_id is the admin recording the sale by hand."""
         try:
-            conversion = await self._record(data, actor_id=actor_id, ip_address=ip_address)
+            conversion = await self._record(data, submitter=submitter)
         except SaleRefusedError as exc:
             await self.session.rollback()
+            if isinstance(exc, ClickNotEligibleError) and await self.conversion_repo.get_by_reference(
+                data.external_reference
+            ):
+                # A simultaneous request for the SAME order used the click first. The
+                # order is paid, so the caller must hear "duplicate", not "refused".
+                exc = DuplicateConversionError(data.external_reference)
             await AttributionDecisionService.log_refused(
-                data, actor_id, exc.reason, getattr(exc, "click_reasons", None)
+                data, submitter, exc.reason, getattr(exc, "click_reasons", None)
             )
-            raise
+            raise exc
         except Exception:
             await self.session.rollback()
             raise
@@ -122,8 +136,7 @@ class ReferralConversionService:
         self,
         data: ConversionCreate,
         as_of: datetime | None = None,
-        actor_id: uuid.UUID | None = None,
-        ip_address: str | None = None,
+        submitter: Submitter = Submitter(),
     ) -> ReferralConversion:
         """`as_of` is when the sale happened; only the demo loader sets it (past sales)."""
         # 1. Idempotency comes first, so a retry is reported as a duplicate
@@ -203,10 +216,10 @@ class ReferralConversionService:
         await PartnerService(self.session).evaluate_tier_upgrade(partner)
 
         # 9. Why it was paid, and who recorded it, in the same transaction.
-        await AttributionDecisionService(self.session).log_accepted(data, conversion, actor_id)
-        if actor_id is not None:
+        await AttributionDecisionService(self.session).log_accepted(data, conversion, submitter)
+        if submitter.user_id is not None:
             await AuditLogService(self.session).log(
-                user_id=actor_id,
+                user_id=submitter.user_id,
                 action="conversion.recorded",
                 entity_type="conversion",
                 entity_id=conversion.id,
@@ -216,7 +229,7 @@ class ReferralConversionService:
                     "commission_amount": commission.amount,
                     "attributed_by": conversion.attribution_method,
                 },
-                ip_address=ip_address,
+                ip_address=submitter.ip_address,
             )
 
         await self.session.commit()
