@@ -12,8 +12,13 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
+
+
+_LABEL = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+_HOST = re.compile(rf"{_LABEL}(\.{_LABEL})*")
 
 
 class SettingValidationError(ValueError):
@@ -25,7 +30,7 @@ class SettingDefinition:
     key: str
     default: Any
     description: str
-    kind: str  # "number" | "integer" | "enum" | "object"
+    kind: str  # "number" | "integer" | "enum" | "object" | "hosts"
     minimum: Optional[float] = None
     maximum: Optional[float] = None
     exclusive_minimum: bool = False
@@ -65,6 +70,17 @@ class SettingDefinition:
             if self.maximum is not None and value > self.maximum:
                 raise SettingValidationError(f"{self.key} must be at most {self.maximum}")
             return value
+
+        if self.kind == "hosts":
+            if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                raise SettingValidationError(f"{self.key} must be a list of website names")
+            hosts = {v.strip().lower().rstrip(".") for v in value}
+            for host in hosts:
+                if len(host) > 253 or not _HOST.fullmatch(host):
+                    raise SettingValidationError(
+                        f"'{host}' is not a website name; enter it like shop.example.com, without https:// or a path"
+                    )
+            return sorted(hosts)
 
         if self.kind == "object":
             if not isinstance(value, dict):
@@ -151,6 +167,11 @@ _DEFINITIONS: tuple[SettingDefinition, ...] = (
         "referral.review_above_value", 5000.00,
         "Orders above this value are held: no commission is paid until an admin approves (0 disables).",
         kind="number", minimum=0, unit="currency",
+    ),
+    SettingDefinition(
+        "referral.merchant_hosts", [],
+        "Shop websites that receive the click ID when a visitor follows a referral link (exact names).",
+        kind="hosts",
     ),
     SettingDefinition(
         "fraud.alert_threshold", 70,

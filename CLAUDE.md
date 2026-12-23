@@ -135,6 +135,7 @@ docker-compose logs -f backend
 - A sale is rejected if none of its submitted clicks is eligible (real, inside the window, not already credited). One order and one click each earn at most one commission, across all partners.
 - Every submitted sale writes one `attribution_decisions` row saying why it was paid or refused. New refusal cases must subclass `SaleRefusedError`.
 - The merchant's server submits sales to `POST /api/v1/merchant/conversions` with an `X-API-Key` (see `docs/MERCHANT_API.md`). Keys work only on `/merchant` routes; never accept one elsewhere.
+- `GET /r/{slug}` adds `rai_click_id` to the destination only for hosts in `referral.merchant_hosts` (exact match, empty by default). Anything that fails there must still redirect. The shop side is described in `docs/MERCHANT_INTEGRATION.md`.
 - An order above `referral.review_above_value` is recorded with a `pending` commission: no wallet credit, partner totals or tier check until `POST /commissions/{id}/approve`. `/reject` closes it without moving money; `/reverse` is only for paid commissions.
 - Sales not in `referral.currency` are refused. Amounts are never converted.
 - A sale with only a referral code is paid but never linked to a click (`attribution_method = 'code'`).

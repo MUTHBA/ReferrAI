@@ -5,7 +5,8 @@
 # ACTIVE partner), list their conversions with AI quality scores. Admins:
 # record a conversion (POST /referrals/conversions), which triggers
 # attribution, commission, wallet credit and tier evaluation in one
-# transaction. Public: GET /r/{slug} tracks a click and redirects; fraud
+# transaction. Public: GET /r/{slug} tracks a click and redirects,
+# with the click ID in the URL for the shop's own site; fraud
 # scoring runs afterwards as a background task in its own DB session.
 # POST /conversions needs click IDs or a referral code (422 otherwise), rejects
 # ineligible clicks with a reason per click, and never trusts a caller partner_id.
@@ -209,4 +210,5 @@ async def track_click(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Referral link not found or inactive")
     if click_id is not None:
         background_tasks.add_task(ai_service.run_in_new_session, ai_service.score_fraud, click_id)
-    return RedirectResponse(url=destination, status_code=302)
+    # Never cached: each visit needs its own click ID.
+    return RedirectResponse(url=destination, status_code=302, headers={"Cache-Control": "no-store"})

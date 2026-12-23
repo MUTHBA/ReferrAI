@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input'
 import { Panel } from '@/components/ui/panel'
 import { RadioCards } from '@/components/ui/radio-cards'
 import { Spinner } from '@/components/ui/spinner'
+import { Textarea } from '@/components/ui/textarea'
 import { errorMessage } from '@/lib/api'
 import { adminApi } from '@/lib/endpoints'
 import { toNumber } from '@/lib/format'
@@ -57,7 +58,7 @@ const GROUPS = [
   },
   {
     title: 'Referrals',
-    description: 'Which click gets credit for a sale, and which orders need a check.',
+    description: 'Which click gets credit, which orders need a check, and where click IDs are sent.',
     fields: [
       {
         key: 'referral.attribution_model',
@@ -70,6 +71,13 @@ const GROUPS = [
       },
       { key: 'referral.attribution_window_days', label: 'Attribution window', type: 'int', suffix: 'days' },
       { key: 'referral.review_above_value', label: 'Hold orders above', type: 'money', help: 'Commission waits for your approval. 0 turns this off. Orders already held stay held.' },
+      {
+        key: 'referral.merchant_hosts',
+        label: 'Shop websites',
+        type: 'hosts',
+        placeholder: 'shop.example.com',
+        help: 'One per line, without https://. Referral links to these sites carry the click ID, so the shop can send it back with the sale. List www and other subdomains separately.',
+      },
     ],
   },
   {
@@ -104,12 +112,14 @@ function toInput(type, value) {
   if (value === null || value === undefined) return ''
   if (type === 'percent') return String(Math.round(Number(value) * 10000) / 100)
   if (type === 'weights') return Object.fromEntries(WEIGHT_KEYS.map(([k]) => [k, String(value[k] ?? '')]))
+  if (type === 'hosts') return value.join('\n')
   return String(value)
 }
 
 // Input -> value sent to the API (or an error message).
 function fromInput(type, raw) {
   if (type === 'choice') return { value: raw }
+  if (type === 'hosts') return { value: raw.split(/[\s,]+/).filter(Boolean) }
   if (type === 'weights') {
     const out = {}
     for (const [k, label] of WEIGHT_KEYS) {
@@ -215,6 +225,13 @@ function SettingGroup({ group, saved, onSaved }) {
                     ))}
                     {errors[f.key] && <p className="text-caption text-rose sm:col-span-4">{errors[f.key]}</p>}
                   </div>
+                )
+              }
+              if (f.type === 'hosts') {
+                return (
+                  <Field key={f.key} label={f.label} helper={f.help} error={errors[f.key]} className="sm:col-span-2">
+                    {(p) => <Textarea {...p} rows={3} spellCheck={false} autoCapitalize="none" placeholder={f.placeholder} value={values[f.key]} onChange={setField(f.key)} />}
+                  </Field>
                 )
               }
               const prefix = f.type === 'money' ? '$' : null
