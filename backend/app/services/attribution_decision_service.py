@@ -3,7 +3,7 @@
 #
 # Records why each submitted sale was paid or refused.
 #   * log_accepted() only flushes: it commits with the commission, so a paid
-#     sale always has its decision row.
+#     or held sale always has its decision row.
 #   * log_refused() uses its own session, because the sale's transaction has
 #     been rolled back. It never raises: losing a log row must not change the
 #     answer the caller gets.
@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.attribution_decision import AttributionDecision
+from app.models.commission import Commission
 from app.models.referral import ReferralConversion
 from app.repositories.attribution_decision_repository import AttributionDecisionRepository
 from app.schemas.referral_conversion import ConversionCreate
@@ -42,6 +43,7 @@ class AttributionDecisionService:
                 submitted_click_ids=[str(c) for c in data.submitted_click_ids()],
                 submitted_code=data.referral_code,
                 conversion_value=data.conversion_value,
+                currency=data.currency or await settings.get("referral.currency"),
                 attribution_model=await settings.get("referral.attribution_model"),
                 window_days=int(await settings.get("referral.attribution_window_days")),
                 user_id=submitter.user_id,
@@ -51,12 +53,12 @@ class AttributionDecisionService:
         )
 
     async def log_accepted(
-        self, data: ConversionCreate, conversion: ReferralConversion, submitter: Submitter
+        self, data: ConversionCreate, conversion: ReferralConversion, commission: Commission, submitter: Submitter
     ) -> None:
         await self._create(
             data,
             submitter,
-            outcome="accepted",
+            outcome="held" if commission.status == "pending" else "accepted",
             partner_id=conversion.partner_id,
             chosen_click_id=conversion.click_id,
             conversion_id=conversion.id,

@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // Partner commissions: one row per sale's commission, with its status
 // (approved = in your wallet, paid = withdrawn, reversed = taken back after a
-// refund or confirmed fraud). Filters and search run on the server.
+// refund or confirmed fraud, pending = a large order an admin is checking). Filters and search run on the server.
 // -----------------------------------------------------------------------------
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
@@ -26,6 +26,7 @@ const LIMIT = 25
 const FILTERS = [
   { value: '', label: 'All' },
   { value: 'approved', label: 'Earned' },
+  { value: 'pending', label: 'Held' },
   { value: 'reversed', label: 'Reversed' },
 ]
 
@@ -36,9 +37,19 @@ export function commissionRate(c) {
   return amount && value ? percent(amount / value) : '—'
 }
 
-export function signedCommission(c) {
-  const amount = toNumber(c.amount) || 0
-  return c.status === 'reversed' ? signedMoney(-amount) : signedMoney(amount)
+// Held and rejected commissions never reached the wallet, so they get no sign or colour.
+const NOT_CREDITED = ['pending', 'rejected']
+
+export function commissionMoney(value, status) {
+  const amount = toNumber(value)
+  if (amount === null) return '—'
+  if (NOT_CREDITED.includes(status)) return money(amount)
+  return signedMoney(status === 'reversed' ? -amount : amount)
+}
+
+export function commissionTone(status) {
+  if (NOT_CREDITED.includes(status)) return 'text-muted-text'
+  return status === 'reversed' ? 'text-rose' : 'text-jade'
 }
 
 export default function CommissionsPage() {
@@ -84,6 +95,7 @@ export default function CommissionsPage() {
         items={[
           { label: 'Earned', value: money((toNumber(totals.approved) || 0) + (toNumber(totals.paid) || 0)), tone: 'jade', context: 'Added to your wallet' },
           { label: 'Withdrawn', value: money(wallet.data?.total_withdrawn), context: 'Paid out to you' },
+          { label: 'Held', value: money(totals.pending || 0), tone: toNumber(totals.pending) ? 'amber' : 'default', context: 'Large orders being checked' },
           { label: 'Reversed', value: money(totals.reversed || 0), tone: toNumber(totals.reversed) ? 'rose' : 'default', context: 'Refunded or confirmed fraud' },
         ]}
       />
@@ -138,8 +150,8 @@ export default function CommissionsPage() {
                       <Td num title={humanize(c.commission_type)}>
                         {commissionRate(c)}
                       </Td>
-                      <Td num className={cn('font-semibold', c.status === 'reversed' ? 'text-rose' : 'text-jade')}>
-                        {signedCommission(c)}
+                      <Td num className={cn('font-semibold', commissionTone(c.status))}>
+                        {commissionMoney(c.amount, c.status)}
                       </Td>
                       <Td>
                         <StatusPill kind="commission" status={c.status} />

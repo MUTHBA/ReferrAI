@@ -81,7 +81,7 @@ export default function RecordSalePage() {
       const credited = (partners.data || []).find((p) => p.id === conv.partner_id)
       const rows = await adminApi.partnerConversions(conv.partner_id, { limit: 5 }).catch(() => [])
       const row = rows.find((r) => r.id === conv.id)
-      setDone({ partner: credited?.name || 'the partner', partnerId: conv.partner_id, commission: row?.commission_amount, method: conv.attribution_method })
+      setDone({ partner: credited?.name || 'the partner', partnerId: conv.partner_id, commission: row?.commission_amount, held: row?.commission_status === 'pending', method: conv.attribution_method })
       setForm((f) => ({ ...f, external_reference: '', conversion_value: '', referral_code: '', click_id: '' }))
       for (const key of ['partners', 'admin-dashboard', 'commissions', 'partner']) qc.invalidateQueries({ queryKey: [key] })
     } catch (err) {
@@ -95,6 +95,8 @@ export default function RecordSalePage() {
     }
   }
 
+  const reviewAbove = toNumber(setting('referral.review_above_value')) || 0
+  const willBeHeld = reviewAbove > 0 && value > reviewAbove
   const windowDays = setting('referral.attribution_window_days') ?? 30
 
   return (
@@ -106,7 +108,12 @@ export default function RecordSalePage() {
             <form onSubmit={submit} className="space-y-4" noValidate>
               {done && (
                 <Alert variant="success">
-                  Sale recorded. {done.commission ? `Commission ${money(done.commission)} credited to ${done.partner}.` : `Credited to ${done.partner}.`}{' '}
+                  Sale recorded.{' '}
+                  {done.held
+                    ? `The order is unusually large, so ${money(done.commission)} commission for ${done.partner} is held until you approve it under Commissions.`
+                    : done.commission
+                      ? `Commission ${money(done.commission)} credited to ${done.partner}.`
+                      : `Credited to ${done.partner}.`}{' '}
                   {done.method === 'click' ? 'Linked to the click.' : 'Linked to their referral code.'} The quality score
                   appears in a few seconds.{' '}
                   <Link to={`/admin/partners/${done.partnerId}`} className="font-semibold underline">
@@ -171,6 +178,7 @@ export default function RecordSalePage() {
                 {preview?.amount !== null && preview?.amount !== undefined ? money(preview.amount) : '—'}
               </div>
               <div className="mt-1 text-caption text-muted-text">{preview ? preview.label : 'Choose a partner to see their rate.'}</div>
+              {willBeHeld && <div className="mt-2 text-caption text-amber">Orders above {money(reviewAbove)} are held for approval.</div>}
             </div>
             <div className="rounded-[8px] border border-line p-4">
               <div className="text-caption text-muted-text">Attribution</div>

@@ -19,8 +19,10 @@ import { Panel } from '@/components/ui/panel'
 import { StatusPill } from '@/components/ui/pill'
 import { Table, TableMessage, TableWrap, Td, Th, THead, Tr } from '@/components/ui/table'
 import { useMediaQuery } from '@/hooks/use-media-query'
+import { commissionMoney, commissionTone } from '@/features/partner/CommissionsPage'
 import { partnerApi } from '@/lib/endpoints'
-import { dateTime, money, percent, signedMoney, toNumber } from '@/lib/format'
+import { dateTime, money, percent, toNumber } from '@/lib/format'
+import { cn } from '@/lib/utils'
 
 import { attributionLabel, deviceLabel, QualityCell, sourceLabel } from './conversion-bits'
 
@@ -66,8 +68,8 @@ export function ConversionDetail({ conv }) {
         <Row label="Device">{deviceLabel(conv.device_type)}</Row>
         <Row label="Commission">
           {conv.commission_amount ? (
-            <span className="text-jade">
-              {signedMoney(conv.commission_amount)}
+            <span className={commissionTone(conv.commission_status)}>
+              {commissionMoney(conv.commission_amount, conv.commission_status)}
               {rate}
             </span>
           ) : (
@@ -174,8 +176,8 @@ export default function ConversionsPage() {
                         <Td>
                           <QualityCell conv={c} />
                         </Td>
-                        <Td num className="font-semibold text-jade">
-                          {c.commission_amount ? signedMoney(c.commission_amount) : '—'}
+                        <Td num className={cn('font-semibold', commissionTone(c.commission_status))}>
+                          {commissionMoney(c.commission_amount, c.commission_status)}
                         </Td>
                       </Tr>
                     ))}

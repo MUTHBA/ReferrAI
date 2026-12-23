@@ -35,7 +35,13 @@ function useBadgeCounts(enabled) {
     enabled,
     refetchInterval: 60_000,
   })
-  return { fraud: fraud.data?.length || 0, payouts: payouts.data?.length || 0 }
+  const held = useQuery({
+    queryKey: ['commissions', 'held-count'],
+    queryFn: () => adminApi.commissions({ status: 'pending', limit: 1 }),
+    enabled,
+    refetchInterval: 60_000,
+  })
+  return { fraud: fraud.data?.length || 0, payouts: payouts.data?.length || 0, commissions: held.data?.total || 0 }
 }
 
 function currentPage(nav, pathname) {

@@ -10,7 +10,10 @@
 # applied to conversion_value; 'fixed' is a flat currency amount. Amounts are
 # rounded half-up to cents. calculate_for_conversion() flushes but never
 # commits — ReferralConversionService commits it together with the wallet
-# credit. reverse() claws back a commission (e.g. after confirmed fraud).
+# credit. Orders above referral.review_above_value start as 'pending' (held):
+# nothing reaches the wallet or the partner's totals until an admin calls
+# approve(); reject() closes them without moving money. reverse() claws back a
+# commission that was paid (e.g. after confirmed fraud).
 # -----------------------------------------------------------------------------
 
 import uuid
@@ -25,6 +28,7 @@ from app.models.partner import Partner
 from app.models.referral import ReferralConversion
 from app.repositories.commission_repository import CommissionRepository
 from app.repositories.partner_repository import PartnerRepository
+from app.repositories.referral_conversion_repository import ReferralConversionRepository
 from app.services.audit_log_service import AuditLogService
 from app.services.setting_service import SettingService
 
@@ -51,6 +55,11 @@ class CommissionNotFoundError(Exception):
 class CommissionNotReversibleError(Exception):
     def __init__(self, status: str) -> None:
         super().__init__(f"A commission with status '{status}' cannot be reversed")
+
+
+class CommissionNotHeldError(Exception):
+    def __init__(self, status: str) -> None:
+        super().__init__(f"This commission is not waiting for review; its status is '{status}'")
 
 
 class CommissionService:
@@ -82,9 +91,28 @@ class CommissionService:
             amount=amount,
             commission_type=commission_type,
             tier_id=tier_id,
-            status="approved",
+            status="pending" if await self._needs_review(conversion) else "approved",
         )
         return await self.commission_repo.create(commission)
+
+    async def _needs_review(self, conversion: ReferralConversion) -> bool:
+        limit = Decimal(str(await self.setting_service.get("referral.review_above_value")))
+        return limit > 0 and conversion.conversion_value > limit
+
+    async def pay(self, commission: Commission, conversion: ReferralConversion, partner: Partner) -> None:
+        """Credit the wallet, count the sale, then check for a tier upgrade (future sales only).
+
+        Flushes only. The caller must hold the partner row lock.
+        """
+        # Imported here to avoid a circular import (wallet -> settings -> ...).
+        from app.services.partner_service import PartnerService
+        from app.services.wallet_service import WalletService
+
+        await WalletService(self.session).credit(partner.id, commission.amount, commission.id, "commission")
+        partner.total_referral_count += 1
+        partner.total_revenue_contribution = partner.total_revenue_contribution + conversion.conversion_value
+        await self.session.flush()
+        await PartnerService(self.session).evaluate_tier_upgrade(partner)
 
     async def _resolve_rate(self, partner: Optional[Partner]) -> tuple[str, Decimal, Optional[uuid.UUID]]:
         if partner is not None and partner.tier_id:
@@ -143,6 +171,56 @@ class CommissionService:
         return await self.commission_repo.sums_by_status(partner_id, search)
 
     # ------------------------------------------------------------------ #
+    # Review of held commissions (admin)
+    # ------------------------------------------------------------------ #
+    async def _locked_held(self, commission_id: uuid.UUID) -> Commission:
+        """The row lock makes two simultaneous reviews act once: the second sees the new status."""
+        commission = await self.commission_repo.get_by_id(commission_id, for_update=True)
+        if commission is None:
+            raise CommissionNotFoundError(commission_id)
+        if commission.status != "pending":
+            raise CommissionNotHeldError(commission.status)
+        return commission
+
+    async def _close_review(
+        self, commission: Commission, status: str, admin_id: uuid.UUID, reason: Optional[str], ip_address: Optional[str]
+    ) -> Commission:
+        commission.status = status
+        await self.session.flush()
+        await AuditLogService(self.session).log(
+            user_id=admin_id,
+            action=f"commission.{status}",
+            entity_type="commission",
+            entity_id=commission.id,
+            old_value={"status": "pending"},
+            new_value={"status": status, "amount": commission.amount, "reason": reason},
+            ip_address=ip_address,
+        )
+        await self.session.commit()
+        return commission
+
+    async def approve(
+        self, commission_id: uuid.UUID, admin_id: uuid.UUID, ip_address: Optional[str] = None
+    ) -> Commission:
+        """Pay a held commission, at the amount calculated when the sale arrived."""
+        commission = await self._locked_held(commission_id)
+        conversion = await ReferralConversionRepository(self.session).get_by_id(commission.conversion_id)
+        partner = await self.partner_repo.get_by_id(commission.partner_id, for_update=True)
+        await self.pay(commission, conversion, partner)
+        return await self._close_review(commission, "approved", admin_id, None, ip_address)
+
+    async def reject(
+        self,
+        commission_id: uuid.UUID,
+        admin_id: uuid.UUID,
+        reason: Optional[str] = None,
+        ip_address: Optional[str] = None,
+    ) -> Commission:
+        """Refuse a held commission. No money moves, because none was ever credited."""
+        commission = await self._locked_held(commission_id)
+        return await self._close_review(commission, "rejected", admin_id, reason, ip_address)
+
+    # ------------------------------------------------------------------ #
     # Reversal (admin)
     # ------------------------------------------------------------------ #
     async def reverse(
@@ -158,13 +236,12 @@ class CommissionService:
         commission = await self.commission_repo.get_by_id(commission_id, for_update=True)
         if commission is None:
             raise CommissionNotFoundError(commission_id)
-        if commission.status not in ("approved", "pending"):
+        if commission.status != "approved":  # a held one was never credited; see reject()
             raise CommissionNotReversibleError(commission.status)
 
         await WalletService(self.session).debit(
             commission.partner_id, commission.amount, commission.id, "commission_reversal"
         )
-        old_status = commission.status
         commission.status = "reversed"
         await self.session.flush()
 
@@ -173,7 +250,7 @@ class CommissionService:
             action="commission.reversed",
             entity_type="commission",
             entity_id=commission.id,
-            old_value={"status": old_status},
+            old_value={"status": "approved"},
             new_value={"status": "reversed", "amount": commission.amount, "reason": reason},
             ip_address=ip_address,
         )

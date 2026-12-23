@@ -24,6 +24,7 @@ class AttributionDecisionEntry(BaseModel):
     submitted_click_ids: list[str]
     submitted_code: Optional[str] = None
     conversion_value: Decimal
+    currency: Optional[str] = None
     attribution_model: str
     window_days: int
     partner_id: Optional[uuid.UUID] = None

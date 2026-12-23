@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import Date, cast, func, select
+from sqlalchemy import Date, cast, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_score import AIScore
@@ -48,6 +48,12 @@ from app.services.setting_service import SettingService
 
 ZERO = Decimal("0")
 EARNED_STATUSES = ("approved", "paid")
+# Held and rejected orders are left out of sales and revenue: the amount is not confirmed.
+COUNTED_SALE = (
+    ~exists()
+    .where(Commission.conversion_id == ReferralConversion.id, Commission.status.in_(("pending", "rejected")))
+    .correlate(ReferralConversion)
+)
 
 
 def _utc_day(column):
@@ -109,7 +115,7 @@ class DashboardService:
                 select(
                     func.count(ReferralConversion.id),
                     func.coalesce(func.sum(ReferralConversion.conversion_value), ZERO),
-                ).where(real_conv)
+                ).where(real_conv, COUNTED_SALE)
             )
         ).one()
 
@@ -177,7 +183,7 @@ class DashboardService:
                 func.count(ReferralConversion.id).label("n"),
                 func.coalesce(func.sum(ReferralConversion.conversion_value), ZERO).label("revenue"),
             )
-            .where(ReferralConversion.converted_at >= cutoff, ReferralConversion.is_synthetic.is_(False))
+            .where(ReferralConversion.converted_at >= cutoff, ReferralConversion.is_synthetic.is_(False), COUNTED_SALE)
             .group_by(conv_day)
         )
         comm_stmt = (
@@ -221,7 +227,7 @@ class DashboardService:
                 func.count(ReferralConversion.id).label("conversions"),
                 func.coalesce(func.sum(ReferralConversion.conversion_value), ZERO).label("revenue"),
             )
-            .where(ReferralConversion.is_synthetic.is_(False))
+            .where(ReferralConversion.is_synthetic.is_(False), COUNTED_SALE)
             .group_by(ReferralConversion.partner_id)
             .subquery()
         )
@@ -312,6 +318,7 @@ class DashboardService:
             ReferralConversion,
             ReferralConversion.partner_id == partner.id,
             ReferralConversion.is_synthetic.is_(False),
+            COUNTED_SALE,
         )
 
         wallet = (

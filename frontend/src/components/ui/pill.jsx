@@ -35,10 +35,11 @@ const STATUS = {
     rejected: ['Rejected', 'rose'],
   },
   commission: {
-    pending: ['Pending', 'amber'],
+    pending: ['Held', 'amber'],
     approved: ['Earned', 'jade'],
     paid: ['Paid', 'jade'],
     reversed: ['Reversed', 'rose'],
+    rejected: ['Rejected', 'rose'],
   },
   partner: {
     active: ['Active', 'jade'],

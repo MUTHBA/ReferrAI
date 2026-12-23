@@ -4,7 +4,8 @@
 # Commission endpoints. Partners: paginated history of their own commissions
 # (GET /me/commissions). Admins: list all commissions (GET /commissions) and
 # reverse one, e.g. after confirming fraud (POST /commissions/{id}/reverse),
-# which debits the partner's wallet and writes an audit row.
+# which debits the partner's wallet. Unusually large orders are held as 'pending'
+# until an admin calls /approve (pays it) or /reject. Each writes an audit row.
 # -----------------------------------------------------------------------------
 
 import uuid
@@ -25,6 +26,7 @@ from app.schemas.commission import (
 )
 from app.services.commission_service import (
     CommissionNotFoundError,
+    CommissionNotHeldError,
     CommissionNotReversibleError,
     CommissionService,
 )
@@ -80,6 +82,41 @@ async def list_commissions(
     service = CommissionService(db)
     rows, total = await service.list_all(commission_status, limit, offset, search, partner_id)
     return _page(rows, total, limit, offset, await service.sums_by_status(partner_id, search))
+
+
+@router.post("/commissions/{commission_id}/approve", response_model=CommissionResponse)
+async def approve_commission(
+    commission_id: uuid.UUID,
+    request: Request,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> CommissionResponse:
+    try:
+        commission = await CommissionService(db).approve(commission_id, current_user.id, client_ip(request))
+    except CommissionNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Commission not found")
+    except CommissionNotHeldError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return CommissionResponse.model_validate(commission)
+
+
+@router.post("/commissions/{commission_id}/reject", response_model=CommissionResponse)
+async def reject_commission(
+    commission_id: uuid.UUID,
+    request: Request,
+    payload: Optional[CommissionReverseRequest] = None,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> CommissionResponse:
+    try:
+        commission = await CommissionService(db).reject(
+            commission_id, current_user.id, payload.reason if payload else None, client_ip(request)
+        )
+    except CommissionNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Commission not found")
+    except CommissionNotHeldError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return CommissionResponse.model_validate(commission)
 
 
 @router.post("/commissions/{commission_id}/reverse", response_model=CommissionResponse)

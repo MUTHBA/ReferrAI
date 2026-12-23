@@ -142,6 +142,17 @@ _DEFINITIONS: tuple[SettingDefinition, ...] = (
         kind="integer", minimum=1, maximum=365, unit="days",
     ),
     SettingDefinition(
+        "referral.currency", "USD",
+        "Currency of every order amount. Sales sent in any other currency are refused.",
+        # Add a currency only once the app can display it: every screen shows dollars today.
+        kind="enum", choices=("USD",),
+    ),
+    SettingDefinition(
+        "referral.review_above_value", 5000.00,
+        "Orders above this value are held: no commission is paid until an admin approves (0 disables).",
+        kind="number", minimum=0, unit="currency",
+    ),
+    SettingDefinition(
         "fraud.alert_threshold", 70,
         "Fraud risk score (0-100) above which a fraud flag is raised for admin review.",
         kind="number", minimum=0, maximum=100, unit="score",

@@ -57,7 +57,7 @@ const GROUPS = [
   },
   {
     title: 'Referrals',
-    description: 'Which click gets credit for a sale.',
+    description: 'Which click gets credit for a sale, and which orders need a check.',
     fields: [
       {
         key: 'referral.attribution_model',
@@ -69,6 +69,7 @@ const GROUPS = [
         ],
       },
       { key: 'referral.attribution_window_days', label: 'Attribution window', type: 'int', suffix: 'days' },
+      { key: 'referral.review_above_value', label: 'Hold orders above', type: 'money', help: 'Commission waits for your approval. 0 turns this off. Orders already held stay held.' },
     ],
   },
   {

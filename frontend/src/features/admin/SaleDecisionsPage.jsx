@@ -24,6 +24,7 @@ const LIMIT = 30
 
 const OUTCOMES = {
   accepted: ['Paid', 'jade'],
+  held: ['Held for review', 'amber'],
   duplicate: ['Duplicate', 'grey'],
   rejected: ['Refused', 'rose'],
 }
@@ -34,6 +35,7 @@ const REASONS = {
   no_click_or_code: 'No click ID or referral code was sent',
   partner_inactive: 'The partner is not active',
   partner_not_found: 'The partner was not found',
+  currency_not_supported: 'The order was in another currency',
   click_not_eligible: 'No click could be credited',
 }
 
@@ -44,23 +46,33 @@ const CLICK_REASONS = {
 }
 
 function outcomeOf(d) {
-  // A commission can be reversed after the sale was accepted.
+  // The commission can change after the sale was accepted or held.
   if (d.commission_status === 'reversed') return ['Reversed', 'rose']
+  if (d.commission_status === 'rejected') return ['Rejected after review', 'rose']
+  if (d.outcome === 'held' && d.commission_status === 'approved') return ['Paid after review', 'jade']
   return OUTCOMES[d.outcome] || [humanize(d.outcome), 'grey']
 }
 
 function why(d) {
-  if (d.outcome === 'accepted') {
+  if (d.conversion_id) {
     const evidence = d.chosen_click_id ? 'a click' : `code ${d.submitted_code}`
-    return `${money(d.commission_amount)} to ${d.partner_name}, credited by ${evidence}`
+    const commission = money(d.commission_amount)
+    if (d.commission_status === 'pending') return `${commission} for ${d.partner_name} by ${evidence}, waiting for approval under Commissions`
+    if (d.commission_status === 'rejected') return `Large order for ${d.partner_name} by ${evidence}; nothing was paid`
+    return `${commission} to ${d.partner_name}, credited by ${evidence}`
   }
   return REASONS[d.reason] || humanize(d.reason)
+}
+
+// Refused sales can be in another currency, so never show those with a dollar sign.
+function orderValue(d) {
+  return !d.currency || d.currency === 'USD' ? money(d.conversion_value) : `${d.conversion_value} ${d.currency}`
 }
 
 function clickResult(d, id) {
   if (id === d.chosen_click_id) return 'credited'
   if (d.click_reasons?.[id]) return CLICK_REASONS[d.click_reasons[id]] || humanize(d.click_reasons[id])
-  return d.outcome === 'accepted' ? 'not chosen' : 'not checked'
+  return d.conversion_id ? 'not chosen' : 'not checked'
 }
 
 function Details({ d }) {
@@ -123,6 +135,7 @@ export default function SaleDecisionsPage() {
           <Select aria-label="Result" value={outcome} onChange={(e) => (setOutcome(e.target.value), reset())} className="w-40">
             <option value="">All results</option>
             <option value="accepted">Accepted</option>
+            <option value="held">Held</option>
             <option value="rejected">Refused</option>
             <option value="duplicate">Duplicate</option>
           </Select>
@@ -158,7 +171,7 @@ export default function SaleDecisionsPage() {
                         <Tr onClick={() => setOpen(expanded ? null : d.id)} aria-expanded={expanded}>
                           <Td className="whitespace-nowrap">{dateTime(d.created_at)}</Td>
                           <Td className="break-all">{d.external_reference}</Td>
-                          <Td className="tabular text-right">{money(d.conversion_value)}</Td>
+                          <Td className="tabular text-right whitespace-nowrap">{orderValue(d)}</Td>
                           <Td className="min-w-72">
                             <Pill tone={tone} className="mb-1">
                               {label}

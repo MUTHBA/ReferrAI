@@ -6,7 +6,8 @@
 # recorded. The unique constraint on conversion_id ensures exactly one commission
 # per conversion. tier_id is snapshotted at calculation time so historical
 # earnings remain accurate even if a partner's tier changes later. Status
-# lifecycle: approved (default) → paid → reversed.
+# lifecycle: approved (default) → paid → reversed. An unusually large order
+# starts as pending (held, not in the wallet) → approved or rejected.
 # -----------------------------------------------------------------------------
 
 import uuid
@@ -36,7 +37,7 @@ class Commission(Base):
             name="ck_commissions_commission_type",
         ),
         CheckConstraint(
-            "status IN ('pending', 'approved', 'paid', 'reversed')",
+            "status IN ('pending', 'approved', 'paid', 'reversed', 'rejected')",
             name="ck_commissions_status",
         ),
     )

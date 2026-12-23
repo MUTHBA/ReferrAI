@@ -23,7 +23,7 @@ class AttributionDecision(Base):
     __tablename__ = "attribution_decisions"
     __table_args__ = (
         CheckConstraint(
-            "outcome IN ('accepted', 'duplicate', 'rejected')", name="ck_attribution_decisions_outcome"
+            "outcome IN ('accepted', 'held', 'duplicate', 'rejected')", name="ck_attribution_decisions_outcome"
         ),
     )
 
@@ -37,6 +37,8 @@ class AttributionDecision(Base):
     submitted_click_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     submitted_code: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     conversion_value: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    # NULL only on rows written before currency was tracked.
+    currency: Mapped[Optional[str]] = mapped_column(String(3), nullable=True)
     # The rule in force at that moment (settings can change later).
     attribution_model: Mapped[str] = mapped_column(String(20), nullable=False)
     window_days: Mapped[int] = mapped_column(Integer, nullable=False)

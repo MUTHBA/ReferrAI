@@ -257,7 +257,14 @@ export default function PartnerDetailPage() {
                       <Td>
                         <QualityCell conv={c} />
                       </Td>
-                      <Td num>{money(c.commission_amount)}</Td>
+                      <Td num>
+                        {money(c.commission_amount)}
+                        {c.commission_status && c.commission_status !== 'approved' && (
+                          <span className="mt-1 block">
+                            <StatusPill kind="commission" status={c.commission_status} />
+                          </span>
+                        )}
+                      </Td>
                     </Tr>
                   ))}
                 </tbody>

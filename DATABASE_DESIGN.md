@@ -206,7 +206,7 @@ One commission record per conversion. Immutable after creation except for status
 | amount | DECIMAL(12,2) | NOT NULL |
 | commission_type | VARCHAR(20) | NOT NULL, CHECK IN ('percentage', 'fixed', 'tier_based') |
 | tier_id | UUID | FK → partner_tiers.id, NULLABLE — snapshot of tier at time of calculation |
-| status | VARCHAR(20) | NOT NULL, DEFAULT 'approved', CHECK IN ('pending', 'approved', 'paid', 'reversed') |
+| status | VARCHAR(20) | NOT NULL, DEFAULT 'approved', CHECK IN ('pending', 'approved', 'paid', 'reversed', 'rejected') — `pending` is a held order: not in the wallet or the partner's totals |
 | calculated_at | TIMESTAMPTZ | NOT NULL, DEFAULT NOW() |
 | updated_at | TIMESTAMPTZ | NOT NULL, DEFAULT NOW() |
 
@@ -299,6 +299,8 @@ Key-value store for all admin-configurable business rules.
 | `wallet.auto_approval_threshold` | number | `100.00` | Auto-approve below this |
 | `referral.attribution_model` | string | `"last_click"` | `first_click` or `last_click` |
 | `referral.attribution_window_days` | number | `30` | Days click is valid for attribution |
+| `referral.currency` | string | `"USD"` | Sales in any other currency are refused |
+| `referral.review_above_value` | number | `5000.00` | Orders above this are held for admin approval; 0 disables |
 | `fraud.alert_threshold` | number | `70` | Score 0–100; flag if exceeded |
 | `churn.alert_threshold` | number | `65` | Score 0–100; alert if exceeded |
 | `ranking.weights` | object | `{quality:0.4, churn:0.2, volume:0.2, revenue:0.2}` | Composite rank weights |
@@ -396,12 +398,13 @@ Why each submitted sale was paid or refused. Append-only. Refused sales have no 
 |---|---|---|
 | id | UUID | PK |
 | external_reference | VARCHAR(255) | NOT NULL — the order number as submitted |
-| outcome | VARCHAR(20) | NOT NULL, CHECK IN ('accepted', 'duplicate', 'rejected') |
-| reason | VARCHAR(50) | NULLABLE — `click_not_eligible`, `code_not_found`, `no_click_or_code`, `partner_inactive`, `partner_not_found`, `duplicate_order`; null when accepted |
+| outcome | VARCHAR(20) | NOT NULL, CHECK IN ('accepted', 'held', 'duplicate', 'rejected') — as decided when the sale arrived |
+| reason | VARCHAR(50) | NULLABLE — `click_not_eligible`, `code_not_found`, `no_click_or_code`, `partner_inactive`, `partner_not_found`, `currency_not_supported`, `duplicate_order`; null when accepted or held |
 | click_reasons | JSONB | NULLABLE — reason per submitted click |
 | submitted_click_ids | JSONB | NOT NULL — as sent; the IDs may not exist |
 | submitted_code | TEXT | NULLABLE |
 | conversion_value | DECIMAL(12,2) | NOT NULL |
+| currency | VARCHAR(3) | NULLABLE — as sent, or the platform currency; null on older rows |
 | attribution_model | VARCHAR(20) | NOT NULL — the setting at that moment |
 | window_days | INTEGER | NOT NULL — the setting at that moment |
 | partner_id | UUID | FK → partners.id, NULLABLE — null when refused |
