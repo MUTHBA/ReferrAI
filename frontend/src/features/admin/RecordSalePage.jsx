@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
-// Record a sale manually (the shop can also send sales to the API). Recording
-// attributes the sale to a click (first/last click within the attribution
-// window), calculates the commission at the partner's tier rate, credits the
+// Record a sale manually (the shop can also send sales to the API). A sale needs
+// evidence of the referral: the partner's code or a tracked click ID. Recording
+// calculates the commission at the partner's tier rate, credits the
 // wallet and checks for a tier upgrade — all in one step. The AI quality
 // score follows a few seconds later.
 // -----------------------------------------------------------------------------
@@ -61,7 +61,8 @@ export default function RecordSalePage() {
 
   const valueProblem = form.conversion_value && (value === null || value <= 0 || !/^\d+(\.\d{1,2})?$/.test(form.conversion_value.trim()))
   const clickProblem = form.click_id && !UUID.test(form.click_id.trim())
-  const canSubmit = partner && form.external_reference.trim() && value > 0 && !valueProblem && !clickProblem
+  const hasEvidence = form.referral_code.trim() || form.click_id.trim()
+  const canSubmit = partner && hasEvidence && form.external_reference.trim() && value > 0 && !valueProblem && !clickProblem
 
   async function submit(e) {
     e.preventDefault()
@@ -71,21 +72,22 @@ export default function RecordSalePage() {
     setDone(null)
     try {
       const conv = await adminApi.recordSale({
-        partner_id: partner.id,
         external_reference: form.external_reference.trim(),
         conversion_value: form.conversion_value.trim(),
         referral_code: form.referral_code.trim() || null,
         click_id: form.click_id.trim() || null,
       })
-      const rows = await adminApi.partnerConversions(partner.id, { limit: 5 }).catch(() => [])
+      // The server derives the partner from the code or click, so show who was really credited.
+      const credited = (partners.data || []).find((p) => p.id === conv.partner_id)
+      const rows = await adminApi.partnerConversions(conv.partner_id, { limit: 5 }).catch(() => [])
       const row = rows.find((r) => r.id === conv.id)
-      setDone({ partner: partner.name, partnerId: partner.id, order: conv.external_reference, commission: row?.commission_amount, attributed: conv.click_id !== null || conv.referral_code_id !== null })
+      setDone({ partner: credited?.name || 'the partner', partnerId: conv.partner_id, commission: row?.commission_amount, method: conv.attribution_method })
       setForm((f) => ({ ...f, external_reference: '', conversion_value: '', referral_code: '', click_id: '' }))
       for (const key of ['partners', 'admin-dashboard', 'commissions', 'partner']) qc.invalidateQueries({ queryKey: [key] })
     } catch (err) {
       setError(
         err.response?.status === 409 && /already/i.test(err.response?.data?.detail || '')
-          ? 'This order ID was already recorded for this partner.'
+          ? 'This order ID was already recorded.'
           : errorMessage(err),
       )
     } finally {
@@ -93,7 +95,6 @@ export default function RecordSalePage() {
     }
   }
 
-  const model = setting('referral.attribution_model') === 'first_click' ? 'first click' : 'last click'
   const windowDays = setting('referral.attribution_window_days') ?? 30
 
   return (
@@ -106,7 +107,7 @@ export default function RecordSalePage() {
               {done && (
                 <Alert variant="success">
                   Sale recorded. {done.commission ? `Commission ${money(done.commission)} credited to ${done.partner}.` : `Credited to ${done.partner}.`}{' '}
-                  {done.attributed ? 'Linked to their referral.' : 'No matching click in the window, so it isn’t linked to a click.'} The quality score
+                  {done.method === 'click' ? 'Linked to the click.' : 'Linked to their referral code.'} The quality score
                   appears in a few seconds.{' '}
                   <Link to={`/admin/partners/${done.partnerId}`} className="font-semibold underline">
                     View partner
@@ -127,14 +128,14 @@ export default function RecordSalePage() {
                 )}
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Order ID" helper="Your shop's order number. Must be unique for this partner.">
+                <Field label="Order ID" helper="Your shop's order number. Each order can be recorded once.">
                   {(p) => <Input {...p} value={form.external_reference} onChange={set('external_reference')} placeholder="demo-order-2042" maxLength={255} />}
                 </Field>
                 <Field label="Order value ($)" error={valueProblem ? 'Enter an amount above 0 with at most two decimals.' : null}>
                   {(p) => <Input {...p} inputMode="decimal" value={form.conversion_value} onChange={set('conversion_value')} placeholder="200.00" />}
                 </Field>
               </div>
-              <Field label="Referral code (optional)" helper="If the customer used a partner code at checkout. It must belong to this partner.">
+              <Field label="Referral code" helper="The partner code the customer used at checkout. If you have a click ID instead, enter it under Advanced.">
                 {(p) => <Input {...p} value={form.referral_code} onChange={(e) => setForm((f) => ({ ...f, referral_code: e.target.value.toUpperCase() }))} placeholder="K7Q2X9PA" />}
               </Field>
               <div>
@@ -149,7 +150,7 @@ export default function RecordSalePage() {
                 </button>
               </div>
               {advanced && (
-                <Field label="Click ID (optional)" helper="Credit a specific tracked click instead of using the attribution rule." error={clickProblem ? 'A click ID looks like 3f2b…-…; copy it exactly.' : null}>
+                <Field label="Click ID" helper={`Must be from the last ${windowDays} days and not used by another sale.`} error={clickProblem ? 'A click ID looks like 3f2b…-…; copy it exactly.' : null}>
                   {(p) => <Input {...p} value={form.click_id} onChange={set('click_id')} placeholder="00000000-0000-0000-0000-000000000000" />}
                 </Field>
               )}
@@ -174,9 +175,9 @@ export default function RecordSalePage() {
             <div className="rounded-[8px] border border-line p-4">
               <div className="text-caption text-muted-text">Attribution</div>
               <div className="mt-1 text-body font-medium text-text">
-                {form.click_id ? 'The click ID you entered' : form.referral_code ? `Code ${form.referral_code}, else ${model}` : `${model.charAt(0).toUpperCase() + model.slice(1)} within ${windowDays} days`}
+                {form.click_id ? 'The click ID you entered' : form.referral_code ? `Code ${form.referral_code}` : 'Enter a code or click ID'}
               </div>
-              <div className="mt-1 text-caption text-muted-text">Clicks already used by another sale aren&apos;t reused.</div>
+              <div className="mt-1 text-caption text-muted-text">Each click can earn one commission.</div>
             </div>
           </PanelBody>
         </Panel>

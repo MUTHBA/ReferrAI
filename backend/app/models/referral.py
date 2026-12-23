@@ -161,6 +161,20 @@ class ReferralConversion(Base):
             "conversion_value > 0",
             name="ck_referral_conversions_conversion_value_positive",
         ),
+        CheckConstraint(
+            "attribution_method IN ('click', 'code')",
+            name="ck_referral_conversions_attribution_method",
+        ),
+        # One real sale per merchant order, whichever partner earned it.
+        Index(
+            "uq_referral_conversions_real_external_ref", "external_reference", unique=True,
+            postgresql_where=text("is_synthetic = false"),
+        ),
+        # One click earns at most one commission.
+        Index(
+            "uq_referral_conversions_click", "click_id", unique=True,
+            postgresql_where=text("click_id IS NOT NULL"),
+        ),
         # Idempotency: one conversion per merchant order per partner.
         # Prevents double commission if the same webhook fires twice.
         UniqueConstraint(
@@ -197,6 +211,8 @@ class ReferralConversion(Base):
         server_default=text("0"),
     )
     attribution_model: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Evidence that earned the sale: 'click' or 'code'. NULL only on old rows that have neither.
+    attribution_method: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     converted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

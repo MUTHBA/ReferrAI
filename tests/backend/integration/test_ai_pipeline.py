@@ -117,10 +117,10 @@ async def test_trained_models_have_metadata_and_signal(trained_models) -> None:
 # Live scoring
 # ---------------------------------------------------------------------------
 async def test_conversion_gets_quality_score_with_explanation(client: AsyncClient, seed: dict, session_factory, trained_models) -> None:
-    await _clicks(session_factory, seed, [("203.0.113.9", "Mozilla/5.0 (Windows NT 10.0)", "desktop", "newsletter", timedelta(hours=4))])
+    [click_id] = await _clicks(session_factory, seed, [("203.0.113.9", "Mozilla/5.0 (Windows NT 10.0)", "desktop", "newsletter", timedelta(hours=4))])
     resp = await client.post(
         f"{API}/referrals/conversions",
-        json={"referral_code": seed["referral_code"], "external_reference": "q-1", "conversion_value": "150.00"},
+        json={"click_id": str(click_id), "external_reference": "q-1", "conversion_value": "150.00"},
         headers=seed["admin_headers"],
     )
     assert resp.status_code == 201

@@ -131,7 +131,9 @@ docker-compose logs -f backend
 - Withdrawal requests below the configured `wallet.auto_approval_threshold` are auto-approved **unless** the partner has an active `FraudFlag` with status `pending_review`.
 - AI models must **never** automatically suspend an account — fraud flags go to an admin review queue only.
 - Partner tier upgrades are evaluated automatically when a conversion is recorded; they are not retroactive.
-- Attribution models (first-click / last-click) are configurable per the `referral.attribution_model` setting and determine which click is linked to a conversion.
+- Attribution models (first-click / last-click) are configurable per the `referral.attribution_model` setting and determine which of the customer's submitted clicks is linked to a conversion.
+- A sale is rejected if none of its submitted clicks is eligible (real, inside the window, not already credited). One order and one click each earn at most one commission, across all partners.
+- A sale with only a referral code is paid but never linked to a click (`attribution_method = 'code'`).
 
 ## Environment Variables
 

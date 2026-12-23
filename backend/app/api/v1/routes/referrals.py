@@ -7,7 +7,8 @@
 # attribution, commission, wallet credit and tier evaluation in one
 # transaction. Public: GET /r/{slug} tracks a click and redirects; fraud
 # scoring runs afterwards as a background task in its own DB session.
-# Change: POST /conversions requires click_id or referral_code (422 otherwise) and never trusts a caller partner_id - week-11 hardening merged.
+# POST /conversions needs click IDs or a referral code (422 otherwise), rejects
+# ineligible clicks with a reason per click, and never trusts a caller partner_id.
 # -----------------------------------------------------------------------------
 
 import logging
@@ -29,10 +30,10 @@ from app.schemas.referral_conversion import (
     ConversionWithScoreResponse,
 )
 from app.services import ai_service
+from app.services.attribution_service import ClickNotEligibleError
 from app.services.referral_click_service import ReferralClickService
 from app.services.referral_code_service import ReferralCodeService
 from app.services.referral_conversion_service import (
-    ConversionClickNotFoundError,
     ConversionPartnerInactiveError,
     ConversionPartnerNotFoundError,
     DuplicateConversionError,
@@ -58,6 +59,7 @@ def conversion_rows_to_response(rows) -> list[ConversionWithScoreResponse]:
                 external_reference=conv.external_reference,
                 conversion_value=conv.conversion_value,
                 attribution_model=conv.attribution_model,
+                attribution_method=conv.attribution_method,
                 converted_at=conv.converted_at,
                 quality_score=float(score) if score is not None else None,
                 quality_status=q_status,
@@ -165,18 +167,22 @@ async def record_conversion(
     _: User = Depends(require_admin),
 ) -> ConversionResponse:
     # The partner is always derived from the click or code (never the caller).
-    if payload.click_id is None and not payload.referral_code:
+    if not payload.submitted_click_ids() and not payload.referral_code:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Either click_id or referral_code is required",
         )
-    payload.partner_id = None
     try:
         conversion = await ReferralConversionService(db).record_conversion(payload, background_tasks)
     except DuplicateConversionError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
-    except (ReferralCodeNotFoundError, ConversionClickNotFoundError, ConversionPartnerNotFoundError) as exc:
+    except (ReferralCodeNotFoundError, ConversionPartnerNotFoundError) as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ClickNotEligibleError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "click_not_eligible", "message": str(exc), "clicks": exc.reasons},
+        )
     except ConversionPartnerInactiveError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     return ConversionResponse.model_validate(conversion)

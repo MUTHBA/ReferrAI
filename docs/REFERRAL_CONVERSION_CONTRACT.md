@@ -26,11 +26,12 @@ This is the table your code reads. Each row represents one completed conversion 
 |---|---|---|---|
 | `id` | `UUID` | No | Primary key |
 | `partner_id` | `UUID` (FK → `partners.id`) | No | The partner who earns the commission |
-| `click_id` | `UUID` (FK → `referral_clicks.id`) | Yes | The click that led to this conversion; null if attribution could not be resolved |
+| `click_id` | `UUID` (FK → `referral_clicks.id`) | Yes | The click that led to this conversion; null for sales credited by referral code |
 | `referral_link_id` | `UUID` (FK → `referral_links.id`) | Yes | The link the visitor originally followed; null if conversion came via a code |
 | `referral_code_id` | `UUID` (FK → `referral_codes.id`) | Yes | The code the visitor used; null if conversion came via a link |
 | `conversion_value` | `DECIMAL(12,2)` | No | The monetary value of the conversion (e.g. purchase amount) |
 | `attribution_model` | `VARCHAR(20)` CHECK IN `('first_click', 'last_click')` | No | Which click was credited — determined at conversion time from the `referral.attribution_model` setting |
+| `attribution_method` | `VARCHAR(20)` CHECK IN `('click', 'code')` | Yes | Evidence that earned the sale; null only on old rows that have neither |
 | `converted_at` | `TIMESTAMPTZ` | No | UTC timestamp of the conversion event |
 | `is_synthetic` | `BOOLEAN` | No | `true` for AI-generated training data; **always filter `is_synthetic = false`** in real queries |
 

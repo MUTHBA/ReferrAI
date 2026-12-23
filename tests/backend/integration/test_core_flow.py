@@ -425,7 +425,7 @@ async def test_admin_conversion_derives_partner_id_from_click(recorded_conversio
     assert conversion["click_id"] == str(recorded_conversion["click_id"])
 
 
-async def test_admin_conversion_with_unknown_click_id_returns_404(
+async def test_admin_conversion_with_unknown_click_id_is_rejected(
     client: AsyncClient, registered_users: dict
 ) -> None:
     resp = await client.post(
@@ -437,7 +437,7 @@ async def test_admin_conversion_with_unknown_click_id_returns_404(
         },
         headers=registered_users["admin_headers"],
     )
-    assert resp.status_code == 404, resp.text
+    assert resp.status_code == 422, resp.text
 
 
 async def test_conversion_creates_commission_with_correct_amount(

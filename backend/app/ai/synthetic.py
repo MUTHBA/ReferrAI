@@ -314,6 +314,7 @@ async def insert_world(session, world: SyntheticWorld, max_conversions: Optional
             id=c.event.id, partner_id=c.event.partner_id, click_id=c.event.click_id,
             referral_link_id=links[c.event.partner_id].id, external_reference=f"synthetic-{c.event.id.hex}",
             conversion_value=Decimal(str(c.event.value)), attribution_model="last_click",
+            attribution_method="click",
             converted_at=c.event.ts, is_synthetic=True,
         )
         for c in convs
