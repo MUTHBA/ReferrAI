@@ -35,10 +35,20 @@ api.interceptors.response.use(
 
 const FIELD_NAMES = { new_password: 'Password', password: 'Password', email: 'Email', name: 'Name' }
 
+const CLICK_REASONS = {
+  unknown_click: 'the click ID was not found',
+  outside_window: 'the click is too old',
+  already_credited: 'the click was already used by another sale',
+}
+
 export function errorMessage(error, fallback = 'Something went wrong. Please try again.') {
   if (!error?.response) return 'Cannot reach the server. Check your connection and try again.'
   const detail = error.response.data?.detail
   if (typeof detail === 'string') return detail
+  if (detail?.code === 'click_not_eligible') {
+    const reasons = [...new Set(Object.values(detail.clicks || {}))].map((r) => CLICK_REASONS[r]).filter(Boolean)
+    return reasons.length ? `This sale can’t be credited: ${reasons.join(', ')}.` : detail.message
+  }
   if (Array.isArray(detail) && detail.length) {
     return detail
       .map((d) => {

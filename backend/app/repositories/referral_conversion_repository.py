@@ -27,13 +27,12 @@ class ReferralConversionRepository:
         )
         return result.scalar_one_or_none()
 
-    async def get_by_partner_and_reference(
-        self, partner_id: uuid.UUID, external_reference: str
-    ) -> Optional[ReferralConversion]:
+    async def get_by_reference(self, external_reference: str) -> Optional[ReferralConversion]:
+        """The real conversion for a merchant order, whichever partner earned it."""
         result = await self.session.execute(
             select(ReferralConversion).where(
-                ReferralConversion.partner_id == partner_id,
                 ReferralConversion.external_reference == external_reference,
+                ReferralConversion.is_synthetic == False,  # noqa: E712
             )
         )
         return result.scalar_one_or_none()

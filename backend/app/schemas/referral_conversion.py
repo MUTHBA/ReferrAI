@@ -6,7 +6,6 @@
 # UUID) because callers know the code they issued, not its database ID — the
 # service resolves it. ConversionResponse mirrors every column of the
 # ReferralConversion model and uses from_attributes for ORM compatibility.
-# Change: ConversionCreate.partner_id is optional (derived server-side) - week-11 hardening merged.
 # -----------------------------------------------------------------------------
 
 import uuid
@@ -20,17 +19,22 @@ from pydantic import BaseModel, ConfigDict, Field
 class ConversionCreate(BaseModel):
     """Payload for recording a new referral conversion.
 
-    partner_id is not supplied by the caller: it is derived server-side from
-    click_id (via referral_clicks) or referral_code (via referral_codes), so a
-    caller cannot submit a mismatched pair (week-11 hardening). Internal callers
-    that already know the partner (scripts.demo_history) may still set it.
+    Send every click ID the customer collected in click_ids; the server picks
+    one by the configured attribution model. click_id is shorthand for a single
+    click. There is no partner_id: the partner is derived from the chosen click
+    or the referral code, so a caller cannot credit someone else.
     """
 
-    partner_id: Optional[uuid.UUID] = None
     external_reference: str = Field(min_length=1, max_length=255)
     referral_code: Optional[str] = None
     click_id: Optional[uuid.UUID] = None
+    click_ids: list[uuid.UUID] = Field(default_factory=list, max_length=20)
     conversion_value: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+
+    def submitted_click_ids(self) -> list[uuid.UUID]:
+        """click_ids plus click_id, without repeats."""
+        ids = [*self.click_ids, *([self.click_id] if self.click_id else [])]
+        return list(dict.fromkeys(ids))
 
 
 class ConversionResponse(BaseModel):
@@ -46,6 +50,8 @@ class ConversionResponse(BaseModel):
     referral_code_id: Optional[uuid.UUID]
     conversion_value: Decimal
     attribution_model: str
+    # click | code; None only on sales recorded before this was tracked.
+    attribution_method: Optional[str] = None
     converted_at: datetime
     is_synthetic: bool
 
@@ -63,6 +69,8 @@ class ConversionWithScoreResponse(BaseModel):
     external_reference: Optional[str] = None
     conversion_value: Decimal
     attribution_model: str
+    # click | code; None only on sales recorded before this was tracked.
+    attribution_method: Optional[str] = None
     converted_at: datetime
     quality_score: Optional[float] = None
     # ok | model_unavailable | insufficient_data | error, or None while scoring is still pending.

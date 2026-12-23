@@ -178,15 +178,19 @@ Records when a referred user completes the desired action (signup, purchase, etc
 |---|---|---|
 | id | UUID | PK |
 | partner_id | UUID | NOT NULL, FK → partners.id |
-| click_id | UUID | FK → referral_clicks.id, NULLABLE — null if code-only attribution |
+| click_id | UUID | FK → referral_clicks.id, NULLABLE — null for code sales |
 | referral_link_id | UUID | FK → referral_links.id, NULLABLE |
 | referral_code_id | UUID | FK → referral_codes.id, NULLABLE |
 | conversion_value | DECIMAL(12,2) | NOT NULL, DEFAULT 0 — monetary value of this conversion |
+| external_reference | VARCHAR(255) | NOT NULL — the merchant's order number |
 | attribution_model | VARCHAR(20) | NOT NULL, CHECK IN ('first_click', 'last_click') |
+| attribution_method | VARCHAR(20) | NULLABLE, CHECK IN ('click', 'code') — evidence that earned the sale; null only on old rows with neither |
 | converted_at | TIMESTAMPTZ | NOT NULL, DEFAULT NOW() |
 | is_synthetic | BOOLEAN | NOT NULL, DEFAULT FALSE |
 
 **Indexes:** `partner_id`, `click_id`, `converted_at`, `is_synthetic`
+
+**Unique:** `external_reference` for real rows (one sale per order, across all partners); `click_id` where not null (one commission per click)
 
 ---
 

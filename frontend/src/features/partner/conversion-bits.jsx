@@ -2,7 +2,8 @@
 import { ScoreBadge } from '@/components/app/ScoreBadge'
 
 export function attributionLabel(conv) {
-  if (conv.via_code) return 'Code'
+  // Old sales have no method; they fall back to whether a code was used.
+  if (conv.attribution_method ? conv.attribution_method === 'code' : conv.via_code) return 'Code'
   return conv.attribution_model === 'first_click' ? 'First click' : 'Last click'
 }
 

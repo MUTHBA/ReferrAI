@@ -3,22 +3,25 @@
 #
 # Records a referral conversion and everything that follows from it, in ONE
 # database transaction (all-or-nothing):
-#   -1. derive the partner from click_id / referral_code (never trust the caller)
-#   0. lock the partner row and check it exists and is active
-#   1. idempotency: reject a repeated (partner_id, external_reference)
-#   2. resolve the referral code (must be active AND belong to this partner)
-#   3. attribute the conversion to a click (first/last-click, window)
+#   1. idempotency: one real conversion per merchant order, across all partners
+#   2. resolve the evidence: the customer's clicks (first/last-click, window),
+#      or a referral code when no click was submitted. The partner is derived
+#      from that evidence, never from the caller.
+#   3. lock the partner row, check it is active, re-check the click
 #   4. insert the conversion
 #   5. calculate the commission (tier rate or settings defaults)
 #   6. credit the wallet (ledger row references the commission)
 #   7. update the partner's denormalised counters
 #   8. evaluate a tier upgrade (applies to FUTURE conversions only)
+# Submitted clicks that are all ineligible REJECT the sale; they never fall
+# back to an unattributed (but paid) conversion. A code-only sale is paid but
+# is not linked to a click, because the click could be another visitor's.
 # After commit, AI quality scoring is scheduled as a background task that
 # opens its own database session; it can never block or roll back the above.
-# Change: the partner is derived from click_id / referral_code (week-11 hardening); caller partner_id is never trusted.
 # -----------------------------------------------------------------------------
 
 import uuid
+from datetime import datetime
 
 from fastapi import BackgroundTasks
 from sqlalchemy.exc import IntegrityError
@@ -26,12 +29,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.referral import ReferralConversion
 from app.repositories.partner_repository import PartnerRepository
-from app.repositories.referral_click_repository import ReferralClickRepository
 from app.repositories.referral_code_repository import ReferralCodeRepository
 from app.repositories.referral_conversion_repository import ReferralConversionRepository
 from app.schemas.referral_conversion import ConversionCreate
 from app.services import ai_service
-from app.services.attribution_service import AttributionService
+from app.services.attribution_service import AttributionService, ClickNotEligibleError
 from app.services.commission_service import CommissionService
 from app.services.partner_service import PartnerService
 from app.services.wallet_service import WalletService
@@ -43,12 +45,6 @@ class ReferralCodeNotFoundError(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(f"Referral code '{code}' not found or inactive for this partner")
         self.code = code
-
-
-class ConversionClickNotFoundError(Exception):
-    def __init__(self, click_id: uuid.UUID) -> None:
-        super().__init__("Referral click not found")
-        self.click_id = click_id
 
 
 class ConversionReferenceMissingError(Exception):
@@ -71,13 +67,10 @@ class ConversionPartnerInactiveError(Exception):
 
 
 class DuplicateConversionError(Exception):
-    """A conversion with the same partner_id + external_reference already exists (HTTP 409)."""
+    """This merchant order was already recorded, for any partner (HTTP 409)."""
 
-    def __init__(self, partner_id: uuid.UUID, external_reference: str) -> None:
-        super().__init__(
-            f"Conversion for partner {partner_id} with reference '{external_reference}' already exists"
-        )
-        self.partner_id = partner_id
+    def __init__(self, external_reference: str) -> None:
+        super().__init__(f"A conversion with reference '{external_reference}' already exists")
         self.external_reference = external_reference
 
 
@@ -91,16 +84,8 @@ class ReferralConversionService:
         data: ConversionCreate,
         background_tasks: BackgroundTasks,
     ) -> ReferralConversion:
-        data.partner_id = await self._resolve_partner_id(data)
         try:
             conversion = await self._record(data)
-        except IntegrityError as exc:
-            # Lost a race with an identical concurrent request: the unique
-            # (partner_id, external_reference) constraint fired.
-            await self.session.rollback()
-            if "external_ref" in str(exc.orig):
-                raise DuplicateConversionError(data.partner_id, data.external_reference) from exc
-            raise
         except Exception:
             await self.session.rollback()
             raise
@@ -110,60 +95,66 @@ class ReferralConversionService:
         )
         return conversion
 
-    async def _resolve_partner_id(self, data: ConversionCreate) -> uuid.UUID:
-        """Derive the partner from the click or code; a caller-supplied partner_id never wins."""
-        if data.click_id is not None:
-            partner_id = await ReferralClickRepository(self.session).get_partner_id(data.click_id)
-            if partner_id is None:
-                raise ConversionClickNotFoundError(data.click_id)
-            return partner_id
+    async def _record(self, data: ConversionCreate, as_of: datetime | None = None) -> ReferralConversion:
+        """`as_of` is when the sale happened; only the demo loader sets it (past sales)."""
+        # 1. Idempotency comes first, so a retry is reported as a duplicate
+        #    rather than as "click already credited".
+        if await self.conversion_repo.get_by_reference(data.external_reference):
+            raise DuplicateConversionError(data.external_reference)
+
+        # 2. Evidence: the customer's own clicks, else a referral code.
+        code_row = None
         if data.referral_code:
             code_row = await ReferralCodeRepository(self.session).get_by_code(data.referral_code)
-            if code_row is None:
+            if code_row is None or not code_row.is_active:
                 raise ReferralCodeNotFoundError(data.referral_code)
-            return code_row.partner_id
-        if data.partner_id is not None:  # internal callers only; the HTTP route rejects this case
-            return data.partner_id
-        raise ConversionReferenceMissingError()
 
-    async def _record(self, data: ConversionCreate) -> ReferralConversion:
-        # 0. Partner must exist and be active. Row lock serialises counter updates.
-        partner = await PartnerRepository(self.session).get_by_id(data.partner_id, for_update=True)
+        attribution = AttributionService(self.session)
+        click_ids = data.submitted_click_ids()
+        click = None
+        if click_ids:
+            click = await attribution.choose_click(click_ids, as_of=as_of)
+            partner_id = click.partner_id
+            if code_row is not None and code_row.partner_id != partner_id:
+                raise ReferralCodeNotFoundError(data.referral_code)
+        elif code_row is not None:
+            partner_id = code_row.partner_id
+        else:
+            raise ConversionReferenceMissingError()
+
+        # 3. The row lock serialises this partner's conversions, so choosing the
+        #    click again under it sees every click credited in the meantime.
+        partner = await PartnerRepository(self.session).get_by_id(partner_id, for_update=True)
         if partner is None:
-            raise ConversionPartnerNotFoundError(data.partner_id)
+            raise ConversionPartnerNotFoundError(partner_id)
         if partner.status != "active":
-            raise ConversionPartnerInactiveError(data.partner_id, partner.status)
+            raise ConversionPartnerInactiveError(partner_id, partner.status)
+        if click is not None:
+            click = await attribution.choose_click(click_ids, as_of=as_of, partner_id=partner_id)
 
-        # 1. Idempotency.
-        if await self.conversion_repo.get_by_partner_and_reference(data.partner_id, data.external_reference):
-            raise DuplicateConversionError(data.partner_id, data.external_reference)
-
-        # 2. Referral code must be active and owned by this partner.
-        referral_code_id: uuid.UUID | None = None
-        if data.referral_code:
-            code_row = await ReferralCodeRepository(self.session).get_by_code(data.referral_code)
-            if code_row is None or not code_row.is_active or code_row.partner_id != partner.id:
-                raise ReferralCodeNotFoundError(data.referral_code)
-            referral_code_id = code_row.id
-
-        # 3. Attribution.
-        click, model = await AttributionService(self.session).attribute_conversion(
-            partner_id=partner.id, referral_code_id=referral_code_id, click_id=data.click_id
-        )
-
-        # 4. Conversion row.
+        # 4. Conversion row. The unique indexes are the last line of defence
+        #    against concurrent requests (e.g. one order sent for two partners).
         conversion = ReferralConversion(
             id=uuid.uuid4(),
             partner_id=partner.id,
             external_reference=data.external_reference,
             click_id=click.id if click else None,
             referral_link_id=click.referral_link_id if click else None,
-            referral_code_id=referral_code_id,
+            referral_code_id=code_row.id if code_row else None,
             conversion_value=data.conversion_value,
-            attribution_model=model,
+            attribution_model=await attribution.current_model(),
+            attribution_method="click" if click else "code",
             is_synthetic=False,
         )
-        await self.conversion_repo.create(conversion)
+        try:
+            await self.conversion_repo.create(conversion)
+        except IntegrityError as exc:
+            message = str(exc.orig)
+            if "external_ref" in message:
+                raise DuplicateConversionError(data.external_reference) from exc
+            if click is not None and "uq_referral_conversions_click" in message:
+                raise ClickNotEligibleError({str(conversion.click_id): "already_credited"}) from exc
+            raise
 
         # 5-6. Commission at the partner's CURRENT tier, then wallet credit.
         commission = await CommissionService(self.session).calculate_for_conversion(conversion, partner)

@@ -85,7 +85,7 @@ HTTP Request
 - Generate QR codes from referral link URLs (served as PNG or base64)
 - Track clicks: log IP, device info, source, timestamp on every `GET /r/{slug}` hit
 - Record conversions: link a conversion to a click (first-click or last-click per settings)
-- Attribution logic lives in `ReferralService.attribute_conversion()` and reads `referral.attribution_model` from settings at runtime
+- Attribution logic lives in `AttributionService.choose_click()`: it picks among the click IDs submitted for one customer, using `referral.attribution_model` and `referral.attribution_window_days`. If none is eligible the sale is rejected; clicks are never guessed
 
 ### 3.3 Commission Management Module
 - `CommissionService.calculate_for_conversion()` is triggered after every conversion is recorded
@@ -167,8 +167,8 @@ Click tracking is fire-and-forget from the user's perspective. Even if the DB wr
 
 ### 4.2 Referral Conversion Recording
 ```
-POST /conversions  { referral_code | click_id, conversion_value }
-  → ReferralService.attribute_conversion()      # find the right click per attribution model
+POST /conversions  { click_ids | click_id | referral_code, external_reference, conversion_value }
+  → AttributionService.choose_click()           # right click per attribution model, or reject
   → ReferralConversionRepository.create()
   → CommissionService.calculate_for_conversion()
       → Read partner tier + settings

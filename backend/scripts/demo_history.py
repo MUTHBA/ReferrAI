@@ -215,20 +215,18 @@ async def build_history(session, story: Story, partner: Partner, links: list[Ref
                 marker = datetime.now(timezone.utc)
                 conv = await ReferralConversionService(session)._record(
                     ConversionCreate(
-                        partner_id=partner.id,
-                        external_reference=f"order-{order_no}",
+                        # The partner's own code keeps order numbers unique across partners.
+                        external_reference=f"order-{code.code}-{order_no}",
                         conversion_value=value,
                         referral_code=code.code if via_code else None,
                         click_id=None if via_code else click.id,
-                    )
+                    ),
+                    as_of=converted_at,
                 )
                 # Move the sale and everything it wrote back to when it happened.
-                values = {"converted_at": converted_at}
-                if not via_code and conv.click_id is None:
-                    # Attribution checks the window against the real clock, so a
-                    # historical click is "too old" today; link it as it was then.
-                    values.update(click_id=click.id, referral_link_id=link.id, attribution_model="last_click")
-                await session.execute(update(ReferralConversion).where(ReferralConversion.id == conv.id).values(**values))
+                await session.execute(
+                    update(ReferralConversion).where(ReferralConversion.id == conv.id).values(converted_at=converted_at)
+                )
                 commission = (await session.execute(select(Commission).where(Commission.conversion_id == conv.id))).scalar_one()
                 await session.execute(update(Commission).where(Commission.id == commission.id).values(calculated_at=converted_at))
                 await session.execute(update(Transaction).where(Transaction.reference_id == commission.id).values(created_at=converted_at))

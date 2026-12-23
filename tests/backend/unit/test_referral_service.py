@@ -214,10 +214,10 @@ async def test_duplicate_does_not_create_second_commission(
     assert count == 1
 
 
-async def test_same_reference_different_partner_is_allowed(
+async def test_same_reference_different_partner_is_rejected(
     client: AsyncClient, seed: dict, seed_click: uuid.UUID, engine
 ) -> None:
-    """The same external_reference is allowed for two different partners (constraint is per-partner)."""
+    """One merchant order pays one partner: the same external_reference is a duplicate for anyone else."""
     # Register a second partner
     reg = await client.post(
         "/api/v1/auth/register",
@@ -255,4 +255,4 @@ async def test_same_reference_different_partner_is_allowed(
         json=_conversion_payload(partner2_click, shared_ref),
         headers=seed["admin_headers"],
     )
-    assert resp2.status_code == 201, resp2.text
+    assert resp2.status_code == 409, resp2.text

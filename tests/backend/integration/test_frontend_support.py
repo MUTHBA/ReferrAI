@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from httpx import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from app.models.referral import ReferralClick
 from app.models.wallet import Wallet
@@ -21,21 +21,26 @@ from app.models.wallet import Wallet
 API = "/api/v1"
 
 
-async def _click_and_convert(client: AsyncClient, seed: dict, ref: str, value: str = "200.00") -> dict:
+async def _click_and_convert(client: AsyncClient, seed: dict, session_factory, ref: str, value: str = "200.00") -> dict:
     # One real tracked click through the public redirect, then a conversion.
     r = await client.get(f"/r/{seed['link_slug']}?utm_source=newsletter", headers={"User-Agent": "Mozilla/5.0 (iPhone)"})
     assert r.status_code in (302, 307)
+    async with session_factory() as s:
+        click_id = (await s.execute(select(ReferralClick.id).order_by(ReferralClick.clicked_at.desc()).limit(1))).scalar_one()
     resp = await client.post(
         f"{API}/referrals/conversions",
-        json={"referral_code": seed["referral_code"], "external_reference": ref, "conversion_value": value},
+        json={
+            "click_id": str(click_id), "referral_code": seed["referral_code"],
+            "external_reference": ref, "conversion_value": value,
+        },
         headers=seed["admin_headers"],
     )
     assert resp.status_code == 201, resp.text
     return resp.json()
 
 
-async def test_conversion_rows_include_commission_and_click(client: AsyncClient, seed: dict) -> None:
-    await _click_and_convert(client, seed, "fe-1")
+async def test_conversion_rows_include_commission_and_click(client: AsyncClient, seed: dict, session_factory) -> None:
+    await _click_and_convert(client, seed, session_factory, "fe-1")
     rows = (await client.get(f"{API}/referrals/conversions", headers=seed["partner_headers"])).json()
     assert len(rows) == 1
     row = rows[0]
@@ -55,14 +60,14 @@ async def test_conversion_rows_include_commission_and_click(client: AsyncClient,
     ).status_code == 403
 
 
-async def test_link_usage_counts(client: AsyncClient, seed: dict) -> None:
-    await _click_and_convert(client, seed, "fe-2")
+async def test_link_usage_counts(client: AsyncClient, seed: dict, session_factory) -> None:
+    await _click_and_convert(client, seed, session_factory, "fe-2")
     links = (await client.get(f"{API}/referrals/links", headers=seed["partner_headers"])).json()
     assert links[0]["click_count"] == 1 and links[0]["conversion_count"] == 1
 
 
-async def test_admin_partner_dashboard_and_transaction_labels(client: AsyncClient, seed: dict) -> None:
-    await _click_and_convert(client, seed, "fe-3")
+async def test_admin_partner_dashboard_and_transaction_labels(client: AsyncClient, seed: dict, session_factory) -> None:
+    await _click_and_convert(client, seed, session_factory, "fe-3")
     dash = await client.get(f"{API}/partners/{seed['partner_id']}/dashboard", headers=seed["admin_headers"])
     assert dash.status_code == 200
     assert Decimal(dash.json()["kpis"]["wallet_balance"]) == Decimal("20.00")
@@ -84,9 +89,9 @@ async def test_withdrawal_list_has_wallet_and_flag_context(client: AsyncClient, 
     assert rows[0]["open_fraud_flag"] is False
 
 
-async def test_commission_search(client: AsyncClient, seed: dict) -> None:
-    await _click_and_convert(client, seed, "order-abc")
-    await _click_and_convert(client, seed, "order-xyz")
+async def test_commission_search(client: AsyncClient, seed: dict, session_factory) -> None:
+    await _click_and_convert(client, seed, session_factory, "order-abc")
+    await _click_and_convert(client, seed, session_factory, "order-xyz")
     page = (await client.get(f"{API}/commissions?search=xyz", headers=seed["admin_headers"])).json()
     assert page["total"] == 1 and page["items"][0]["external_reference"] == "order-xyz"
     mine = (await client.get(f"{API}/me/commissions?search=abc", headers=seed["partner_headers"])).json()
@@ -142,9 +147,9 @@ async def test_change_password(client: AsyncClient, seed: dict) -> None:
     assert login.status_code == 200
 
 
-async def test_commission_totals_and_wallet_limits(client: AsyncClient, seed: dict) -> None:
-    await _click_and_convert(client, seed, "tot-1", value="100.00")
-    await _click_and_convert(client, seed, "tot-2", value="50.00")
+async def test_commission_totals_and_wallet_limits(client: AsyncClient, seed: dict, session_factory) -> None:
+    await _click_and_convert(client, seed, session_factory, "tot-1", value="100.00")
+    await _click_and_convert(client, seed, session_factory, "tot-2", value="50.00")
     page = (await client.get(f"{API}/me/commissions?status=reversed", headers=seed["partner_headers"])).json()
     assert page["total"] == 0  # status filter applies to rows...
     assert Decimal(page["totals"]["approved"]) == Decimal("15.00")  # ...but not to totals

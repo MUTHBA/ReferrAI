@@ -240,27 +240,6 @@ async def test_withdrawal_amount_must_have_two_decimals(client: AsyncClient, see
 # ---------------------------------------------------------------------------
 # Attribution / conversions
 # ---------------------------------------------------------------------------
-async def test_last_and_first_click_attribution_over_link_clicks(client: AsyncClient, seed: dict, session_factory) -> None:
-    old = await _add_click(session_factory, seed["partner_id"], seed["link_id"], _now() - timedelta(days=3))
-    new = await _add_click(session_factory, seed["partner_id"], seed["link_id"], _now() - timedelta(hours=1))
-    await _add_click(session_factory, seed["partner_id"], seed["link_id"], _now() - timedelta(days=60))  # outside window
-    await _add_click(session_factory, seed["partner_id"], seed["link_id"], _now(), synthetic=True)  # synthetic
-
-    r1 = await _convert(client, seed, "order-1")
-    assert r1.status_code == 201
-    assert r1.json()["click_id"] == str(new)
-    assert r1.json()["attribution_model"] == "last_click"
-
-    await _set_setting(session_factory, "referral.attribution_model", "first_click")
-    r2 = await _convert(client, seed, "order-2")
-    assert r2.json()["click_id"] == str(old)
-    assert r2.json()["attribution_model"] == "first_click"
-
-    # Both eligible clicks are now used; the next conversion has no click.
-    r3 = await _convert(client, seed, "order-3")
-    assert r3.status_code == 201 and r3.json()["click_id"] is None
-
-
 async def test_partner_is_derived_from_the_referral_code_not_the_caller(client: AsyncClient, seed: dict, session_factory, partner_factory) -> None:
     # Week-11 hardening: the partner comes from the code/click, so a caller-supplied
     # (or mismatched) partner_id can never credit someone else's wallet.
