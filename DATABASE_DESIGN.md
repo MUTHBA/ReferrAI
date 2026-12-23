@@ -301,6 +301,7 @@ Key-value store for all admin-configurable business rules.
 | `referral.attribution_window_days` | number | `30` | Days click is valid for attribution |
 | `referral.currency` | string | `"USD"` | Sales in any other currency are refused |
 | `referral.review_above_value` | number | `5000.00` | Orders above this are held for admin approval; 0 disables |
+| `referral.merchant_hosts` | array | `[]` | Shop websites whose referral redirects carry `rai_click_id` |
 | `fraud.alert_threshold` | number | `70` | Score 0–100; flag if exceeded |
 | `churn.alert_threshold` | number | `65` | Score 0–100; alert if exceeded |
 | `ranking.weights` | object | `{quality:0.4, churn:0.2, volume:0.2, revenue:0.2}` | Composite rank weights |

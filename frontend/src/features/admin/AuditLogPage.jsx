@@ -60,6 +60,7 @@ const SETTING_NAMES = {
   'referral.attribution_window_days': 'Attribution window',
   'referral.currency': 'Order currency',
   'referral.review_above_value': 'Hold orders above',
+  'referral.merchant_hosts': 'Shop websites',
   'fraud.alert_threshold': 'Fraud alert threshold',
   'fraud.max_clicks_per_hour': 'Max clicks per IP per hour',
   'fraud.max_device_partner_spread': 'Max partners per device',
@@ -76,6 +77,7 @@ function settingValue(key, value) {
   if (['commission.default_fixed_amount', 'referral.review_above_value'].includes(key)) return money(value)
   if (key === 'referral.attribution_window_days') return `${value} days`
   if (key === 'ai.batch_scoring_interval_hours') return `${value} hours`
+  if (Array.isArray(value)) return value.join(', ') || 'none'
   if (typeof value === 'object') return Object.entries(value).map(([k, v]) => `${k} ${v}`).join(', ')
   return humanize(String(value))
 }

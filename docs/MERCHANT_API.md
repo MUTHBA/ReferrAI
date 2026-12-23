@@ -2,6 +2,8 @@
 
 Your server sends each referred sale to ReferrAI once the payment succeeds. ReferrAI checks the referral, then credits the partner's commission.
 
+To collect the click IDs you send here, follow [MERCHANT_INTEGRATION.md](MERCHANT_INTEGRATION.md).
+
 ## Get a key
 
 An admin creates a key under **API keys** in the ReferrAI admin area. The full key is shown once.
