@@ -40,6 +40,7 @@ const FraudAlertsPage = lazy(() => import('@/features/admin/FraudAlertsPage'))
 const ChurnRiskPage = lazy(() => import('@/features/admin/ChurnRiskPage'))
 const RankingPage = lazy(() => import('@/features/admin/RankingPage'))
 const DiscoveryPage = lazy(() => import('@/features/admin/DiscoveryPage'))
+const SaleDecisionsPage = lazy(() => import('@/features/admin/SaleDecisionsPage'))
 const AuditLogPage = lazy(() => import('@/features/admin/AuditLogPage'))
 
 function PageFallback() {
@@ -108,6 +109,7 @@ export default function AppRouter() {
             <Route path="churn" element={<Suspense fallback={<PageFallback />}><ChurnRiskPage /></Suspense>} />
             <Route path="ranking" element={<Suspense fallback={<PageFallback />}><RankingPage /></Suspense>} />
             <Route path="discovery" element={<Suspense fallback={<PageFallback />}><DiscoveryPage /></Suspense>} />
+            <Route path="sale-decisions" element={<Suspense fallback={<PageFallback />}><SaleDecisionsPage /></Suspense>} />
             <Route path="audit-log" element={<Suspense fallback={<PageFallback />}><AuditLogPage /></Suspense>} />
           </Route>
         </Route>

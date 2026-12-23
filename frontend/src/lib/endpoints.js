@@ -92,6 +92,7 @@ export const adminApi = {
   updateCandidate: (id, status) => patch(`/admin/discovery/candidates/${id}`, { status }),
 
   auditLogs: (params) => get('/audit-logs', clean(params)),
+  saleDecisions: (params) => get('/attribution-decisions', clean(params)),
   auditActions: () => get('/audit-logs/actions'),
 }
 

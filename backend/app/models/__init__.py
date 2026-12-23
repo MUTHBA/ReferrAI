@@ -1,7 +1,7 @@
 # -----------------------------------------------------------------------------
 # backend/app/models/__init__.py
 #
-# Re-exports all 16 ORM models from the app.models package. Alembic's env.py
+# Re-exports all ORM models from the app.models package. Alembic's env.py
 # does `from app.models import Base` — this import triggers all model files to
 # load, registering their tables on Base.metadata before autogenerate runs.
 # If a new model file is created, add it here or migrations will miss its table.
@@ -24,6 +24,7 @@ from app.models.ai_score import AIScore
 from app.models.fraud_flag import FraudFlag
 from app.models.discovered_partner import DiscoveredPartner
 from app.models.audit_log import AuditLog
+from app.models.attribution_decision import AttributionDecision
 
 __all__ = [
     "Base",
@@ -43,4 +44,5 @@ __all__ = [
     "FraudFlag",
     "DiscoveredPartner",
     "AuditLog",
+    "AttributionDecision",
 ]

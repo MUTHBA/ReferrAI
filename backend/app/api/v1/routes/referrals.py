@@ -36,6 +36,7 @@ from app.services.referral_code_service import ReferralCodeService
 from app.services.referral_conversion_service import (
     ConversionPartnerInactiveError,
     ConversionPartnerNotFoundError,
+    ConversionReferenceMissingError,
     DuplicateConversionError,
     ReferralCodeNotFoundError,
     ReferralConversionService,
@@ -162,18 +163,18 @@ async def create_referral_code(
 @router.post("/conversions", response_model=ConversionResponse, status_code=status.HTTP_201_CREATED)
 async def record_conversion(
     payload: ConversionCreate,
+    request: Request,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
 ) -> ConversionResponse:
     # The partner is always derived from the click or code (never the caller).
-    if not payload.submitted_click_ids() and not payload.referral_code:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Either click_id or referral_code is required",
-        )
     try:
-        conversion = await ReferralConversionService(db).record_conversion(payload, background_tasks)
+        conversion = await ReferralConversionService(db).record_conversion(
+            payload, background_tasks, actor_id=admin.id, ip_address=client_ip(request)
+        )
+    except ConversionReferenceMissingError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
     except DuplicateConversionError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except (ReferralCodeNotFoundError, ConversionPartnerNotFoundError) as exc:
@@ -181,7 +182,7 @@ async def record_conversion(
     except ClickNotEligibleError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"code": "click_not_eligible", "message": str(exc), "clicks": exc.reasons},
+            detail={"code": "click_not_eligible", "message": str(exc), "clicks": exc.click_reasons},
         )
     except ConversionPartnerInactiveError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))

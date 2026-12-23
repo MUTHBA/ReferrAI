@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   Link2,
   ReceiptText,
+  Scale,
   Settings,
   ShieldAlert,
   TrendingDown,
@@ -62,6 +63,9 @@ export const ADMIN_NAV = [
   },
   {
     section: 'Records',
-    items: [{ to: '/admin/audit-log', label: 'Audit log', icon: History }],
+    items: [
+      { to: '/admin/sale-decisions', label: 'Sale decisions', icon: Scale },
+      { to: '/admin/audit-log', label: 'Audit log', icon: History },
+    ],
   },
 ]
