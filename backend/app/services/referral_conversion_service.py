@@ -13,6 +13,8 @@
 #   6. credit the wallet (ledger row references the commission)
 #   7. update the partner's denormalised counters
 #   8. evaluate a tier upgrade (applies to FUTURE conversions only)
+#   9. log the attribution decision, and an audit row for a manual sale
+# A refused sale (SaleRefusedError) is rolled back, then logged separately.
 # Submitted clicks that are all ineligible REJECT the sale; they never fall
 # back to an unattributed (but paid) conversion. A code-only sale is paid but
 # is not linked to a click, because the click could be another visitor's.
@@ -33,41 +35,53 @@ from app.repositories.referral_code_repository import ReferralCodeRepository
 from app.repositories.referral_conversion_repository import ReferralConversionRepository
 from app.schemas.referral_conversion import ConversionCreate
 from app.services import ai_service
-from app.services.attribution_service import AttributionService, ClickNotEligibleError
+from app.services.attribution_decision_service import AttributionDecisionService
+from app.services.attribution_service import AttributionService, ClickNotEligibleError, SaleRefusedError
+from app.services.audit_log_service import AuditLogService
 from app.services.commission_service import CommissionService
 from app.services.partner_service import PartnerService
 from app.services.wallet_service import WalletService
 
 
-class ReferralCodeNotFoundError(Exception):
+class ReferralCodeNotFoundError(SaleRefusedError):
     """The submitted referral code does not exist, is inactive, or belongs to another partner."""
+
+    reason = "code_not_found"
 
     def __init__(self, code: str) -> None:
         super().__init__(f"Referral code '{code}' not found or inactive for this partner")
         self.code = code
 
 
-class ConversionReferenceMissingError(Exception):
+class ConversionReferenceMissingError(SaleRefusedError):
     """Neither click_id nor referral_code was given, so no partner can be derived (HTTP 422)."""
+
+    reason = "no_click_or_code"
 
     def __init__(self) -> None:
         super().__init__("Either click_id or referral_code is required")
 
 
-class ConversionPartnerNotFoundError(Exception):
+class ConversionPartnerNotFoundError(SaleRefusedError):
+    reason = "partner_not_found"
+
     def __init__(self, partner_id: uuid.UUID) -> None:
         super().__init__(f"Partner {partner_id} not found")
         self.partner_id = partner_id
 
 
-class ConversionPartnerInactiveError(Exception):
+class ConversionPartnerInactiveError(SaleRefusedError):
+    reason = "partner_inactive"
+
     def __init__(self, partner_id: uuid.UUID, status: str) -> None:
         super().__init__(f"Partner {partner_id} is {status}; conversions cannot be credited")
         self.partner_id = partner_id
 
 
-class DuplicateConversionError(Exception):
+class DuplicateConversionError(SaleRefusedError):
     """This merchant order was already recorded, for any partner (HTTP 409)."""
+
+    reason = "duplicate_order"
 
     def __init__(self, external_reference: str) -> None:
         super().__init__(f"A conversion with reference '{external_reference}' already exists")
@@ -83,9 +97,18 @@ class ReferralConversionService:
         self,
         data: ConversionCreate,
         background_tasks: BackgroundTasks,
+        actor_id: uuid.UUID | None = None,
+        ip_address: str | None = None,
     ) -> ReferralConversion:
+        """actor_id is the admin recording the sale by hand."""
         try:
-            conversion = await self._record(data)
+            conversion = await self._record(data, actor_id=actor_id, ip_address=ip_address)
+        except SaleRefusedError as exc:
+            await self.session.rollback()
+            await AttributionDecisionService.log_refused(
+                data, actor_id, exc.reason, getattr(exc, "click_reasons", None)
+            )
+            raise
         except Exception:
             await self.session.rollback()
             raise
@@ -95,7 +118,13 @@ class ReferralConversionService:
         )
         return conversion
 
-    async def _record(self, data: ConversionCreate, as_of: datetime | None = None) -> ReferralConversion:
+    async def _record(
+        self,
+        data: ConversionCreate,
+        as_of: datetime | None = None,
+        actor_id: uuid.UUID | None = None,
+        ip_address: str | None = None,
+    ) -> ReferralConversion:
         """`as_of` is when the sale happened; only the demo loader sets it (past sales)."""
         # 1. Idempotency comes first, so a retry is reported as a duplicate
         #    rather than as "click already credited".
@@ -172,6 +201,23 @@ class ReferralConversionService:
 
         # 8. Tier upgrade (not retroactive: this conversion was already priced above).
         await PartnerService(self.session).evaluate_tier_upgrade(partner)
+
+        # 9. Why it was paid, and who recorded it, in the same transaction.
+        await AttributionDecisionService(self.session).log_accepted(data, conversion, actor_id)
+        if actor_id is not None:
+            await AuditLogService(self.session).log(
+                user_id=actor_id,
+                action="conversion.recorded",
+                entity_type="conversion",
+                entity_id=conversion.id,
+                new_value={
+                    "order": conversion.external_reference,
+                    "order_amount": conversion.conversion_value,
+                    "commission_amount": commission.amount,
+                    "attributed_by": conversion.attribution_method,
+                },
+                ip_address=ip_address,
+            )
 
         await self.session.commit()
         return conversion

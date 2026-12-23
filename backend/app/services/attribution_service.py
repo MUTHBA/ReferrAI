@@ -20,12 +20,20 @@ from app.repositories.referral_click_repository import ReferralClickRepository
 from app.services.setting_service import SettingService
 
 
-class ClickNotEligibleError(Exception):
-    """None of the submitted clicks can be credited. `reasons` maps click ID to reason."""
+class SaleRefusedError(Exception):
+    """A submitted sale that will not be paid. `reason` is stored in attribution_decisions."""
 
-    def __init__(self, reasons: dict[str, str]) -> None:
+    reason: str
+
+
+class ClickNotEligibleError(SaleRefusedError):
+    """None of the submitted clicks can be credited. `click_reasons` maps click ID to reason."""
+
+    reason = "click_not_eligible"
+
+    def __init__(self, click_reasons: dict[str, str]) -> None:
         super().__init__("No submitted click is eligible for attribution")
-        self.reasons = reasons
+        self.click_reasons = click_reasons
 
 
 class AttributionService:

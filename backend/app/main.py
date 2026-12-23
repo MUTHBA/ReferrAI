@@ -20,6 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.routes import admin as admin_routes
 from app.api.v1.routes import ai_scores as ai_scores_routes
+from app.api.v1.routes import attribution_decisions as attribution_decision_routes
 from app.api.v1.routes import auth as auth_routes
 from app.api.v1.routes import commissions as commission_routes
 from app.api.v1.routes import dashboard as dashboard_routes
@@ -97,6 +98,7 @@ for module in (
     dashboard_routes,
     fraud_routes,
     audit_log_routes,
+    attribution_decision_routes,
 ):
     app.include_router(module.router, prefix="/api/v1")
 app.include_router(referral_routes.redirect_router)  # public /r/{slug} — no /api/v1 prefix

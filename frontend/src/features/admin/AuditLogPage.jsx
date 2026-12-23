@@ -28,6 +28,7 @@ const ACTION_LABELS = {
   'withdrawal.approved': ['Payout approved', 'jade'],
   'withdrawal.rejected': ['Payout rejected', 'rose'],
   'withdrawal.paid': ['Payout paid', 'jade'],
+  'conversion.recorded': ['Sale recorded', 'jade'],
   'commission.reversed': ['Commission reversed', 'rose'],
   'fraud_flag.confirmed': ['Fraud confirmed', 'rose'],
   'fraud_flag.dismissed': ['Fraud alert dismissed', 'grey'],
@@ -89,6 +90,8 @@ function describe(e) {
       return `Rejected ${money(nv.amount)} payout${who ? ` for ${who}` : ''}`
     case 'withdrawal.paid':
       return `Marked ${money(nv.amount)} payout${who ? ` to ${who}` : ''} as paid`
+    case 'conversion.recorded':
+      return `Recorded order ${nv.order} (${money(nv.order_amount)})${who ? ` for ${who}` : ''}`
     case 'commission.reversed':
       return `Reversed ${money(nv.amount)} commission${who ? ` for ${who}` : ''}`
     case 'fraud_flag.confirmed':

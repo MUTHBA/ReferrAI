@@ -388,6 +388,32 @@ Immutable log of all administrative and system actions. Append-only.
 
 ---
 
+### attribution_decisions
+
+Why each submitted sale was paid or refused. Append-only. Refused sales have no `referral_conversions` row, so this is their only record.
+
+| Column | Type | Constraints |
+|---|---|---|
+| id | UUID | PK |
+| external_reference | VARCHAR(255) | NOT NULL — the order number as submitted |
+| outcome | VARCHAR(20) | NOT NULL, CHECK IN ('accepted', 'duplicate', 'rejected') |
+| reason | VARCHAR(50) | NULLABLE — `click_not_eligible`, `code_not_found`, `no_click_or_code`, `partner_inactive`, `partner_not_found`, `duplicate_order`; null when accepted |
+| click_reasons | JSONB | NULLABLE — reason per submitted click |
+| submitted_click_ids | JSONB | NOT NULL — as sent; the IDs may not exist |
+| submitted_code | TEXT | NULLABLE |
+| conversion_value | DECIMAL(12,2) | NOT NULL |
+| attribution_model | VARCHAR(20) | NOT NULL — the setting at that moment |
+| window_days | INTEGER | NOT NULL — the setting at that moment |
+| partner_id | UUID | FK → partners.id, NULLABLE — null when refused |
+| chosen_click_id | UUID | FK → referral_clicks.id, NULLABLE |
+| conversion_id | UUID | FK → referral_conversions.id, NULLABLE |
+| user_id | UUID | FK → users.id, NULLABLE — the admin who submitted it |
+| created_at | TIMESTAMPTZ | NOT NULL, DEFAULT NOW() |
+
+**Indexes:** `external_reference`, `outcome`, `partner_id`, `created_at`
+
+---
+
 ## Migration Strategy
 
 - All schema changes are managed through **Alembic** auto-generated migrations

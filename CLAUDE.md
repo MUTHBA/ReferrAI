@@ -133,6 +133,7 @@ docker-compose logs -f backend
 - Partner tier upgrades are evaluated automatically when a conversion is recorded; they are not retroactive.
 - Attribution models (first-click / last-click) are configurable per the `referral.attribution_model` setting and determine which of the customer's submitted clicks is linked to a conversion.
 - A sale is rejected if none of its submitted clicks is eligible (real, inside the window, not already credited). One order and one click each earn at most one commission, across all partners.
+- Every submitted sale writes one `attribution_decisions` row saying why it was paid or refused. New refusal cases must subclass `SaleRefusedError`.
 - A sale with only a referral code is paid but never linked to a click (`attribution_method = 'code'`).
 
 ## Environment Variables

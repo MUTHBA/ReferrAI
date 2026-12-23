@@ -86,6 +86,7 @@ class AuditLogRepository:
         """Resolve the partner each audited entity belongs to, for display."""
         from app.models.commission import Commission
         from app.models.fraud_flag import FraudFlag
+        from app.models.referral import ReferralConversion
         from app.models.wallet import Withdrawal
 
         by_type: dict[str, set[uuid.UUID]] = {}
@@ -97,6 +98,7 @@ class AuditLogRepository:
             "partner": (Partner.id, None),
             "withdrawal": (Withdrawal.id, Withdrawal.partner_id),
             "commission": (Commission.id, Commission.partner_id),
+            "conversion": (ReferralConversion.id, ReferralConversion.partner_id),
             "fraud_flag": (FraudFlag.id, FraudFlag.partner_id),
         }
         for entity_type, (id_col, partner_col) in sources.items():

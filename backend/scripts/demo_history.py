@@ -37,6 +37,7 @@ from sqlalchemy import select, update
 from app.ai import registry
 from app.ai.features import fingerprint_for
 from app.core.database import AsyncSessionLocal
+from app.models.attribution_decision import AttributionDecision
 from app.models.audit_log import AuditLog
 from app.models.commission import Commission
 from app.models.partner import Partner, PartnerTier
@@ -105,8 +106,9 @@ def ip_for(rng: random.Random) -> str:
 
 
 async def backdate_since(session, marker: datetime, when: datetime) -> None:
-    """Move audit rows written since `marker` to `when` (they were written 'now')."""
-    await session.execute(update(AuditLog).where(AuditLog.created_at >= marker).values(created_at=when))
+    """Move audit and decision rows written since `marker` to `when` (they were written 'now')."""
+    for log in (AuditLog, AttributionDecision):
+        await session.execute(update(log).where(log.created_at >= marker).values(created_at=when))
 
 
 async def ensure_tiers(session) -> None:
